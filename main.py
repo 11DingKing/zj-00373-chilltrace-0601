@@ -1,15 +1,26 @@
 from fastapi import FastAPI, Depends, HTTPException, Query
-from sqlalchemy import create_engine
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
+from sqlalchemy import create_engine, func, desc
 from sqlalchemy.orm import sessionmaker, Session
 from datetime import datetime, timedelta
 from typing import List, Optional
+import uuid
+import os
 
-from models import Base, FruitCategory, ColdChainShipment, TemperatureReading, ChainBreak, ShipmentStatus
+from models import (
+    Base, FruitCategory, ColdChainShipment, TemperatureReading, ChainBreak,
+    ShipmentStatus, Alarm, DisposalOrder, ReviewRecord, AlarmType, DisposalStatus, DisposalRole,
+)
 from schemas import (
     FruitCategoryCreate, FruitCategoryOut,
     ShipmentCreate, ShipmentOut,
     TemperatureReadingIn, TemperatureReadingOut,
     ChainBreakOut, ShipmentMetrics, DashboardItem,
+    AlarmOut, AlarmCreate,
+    DisposalOrderOut, DisposalAssign, DisposalHandle,
+    ReviewRecordOut, ReviewRecordCreate,
+    ShipmentDetailOut, AlarmStats, RepeatedAlarmItem,
 )
 
 DATABASE_URL = "sqlite:///./chilltrace.db"
@@ -51,6 +62,53 @@ def _shipment_to_out(s: ColdChainShipment) -> ShipmentOut:
         unloading_completed_at=s.unloading_completed_at,
         dispatch_completed_at=s.dispatch_completed_at,
     )
+
+
+def _generate_order_no() -> str:
+    return f"CZ-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:6].upper()}"
+
+
+def _disposal_to_out(d: DisposalOrder) -> DisposalOrderOut:
+    return DisposalOrderOut(
+        id=d.id,
+        alarm_id=d.alarm_id,
+        shipment_id=d.shipment_id,
+        order_no=d.order_no,
+        status=d.status,
+        assigned_role=d.assigned_role,
+        assignee=d.assignee,
+        assigned_at=d.assigned_at,
+        recheck_temperature=d.recheck_temperature,
+        remedial_actions=d.remedial_actions,
+        affects_priority_dispatch=d.affects_priority_dispatch,
+        handled_at=d.handled_at,
+        handler=d.handler,
+        created_at=d.created_at,
+        closed_at=d.closed_at,
+        review_records=[
+            ReviewRecordOut(
+                id=r.id,
+                disposal_order_id=r.disposal_order_id,
+                reviewer=r.reviewer,
+                review_result=r.review_result,
+                review_comment=r.review_comment,
+                reviewed_at=r.reviewed_at,
+            )
+            for r in d.review_records
+        ],
+    )
+
+
+def _create_disposal_for_alarm(db: Session, alarm: Alarm) -> DisposalOrder:
+    order = DisposalOrder(
+        alarm_id=alarm.id,
+        shipment_id=alarm.shipment_id,
+        order_no=_generate_order_no(),
+        status=DisposalStatus.PENDING_ASSIGN,
+    )
+    db.add(order)
+    db.flush()
+    return order
 
 
 # ── 水果品类 ──────────────────────────────────────────────
@@ -131,6 +189,21 @@ def record_temperature(shipment_id: int, data: TemperatureReadingIn, db: Session
             upper_bound=cat.max_temp,
         )
         db.add(cb)
+        db.flush()
+
+        alarm = Alarm(
+            shipment_id=shipment_id,
+            alarm_type=AlarmType.TEMPERATURE_EXCEED,
+            description=f"温度超标：当前{data.temperature}℃，范围{cat.min_temp}~{cat.max_temp}℃",
+            temperature=data.temperature,
+            lower_bound=cat.min_temp,
+            upper_bound=cat.max_temp,
+            chain_break_id=cb.id,
+            resolved="未处置",
+        )
+        db.add(alarm)
+        db.flush()
+        _create_disposal_for_alarm(db, alarm)
 
     db.commit()
     db.refresh(reading)
@@ -187,6 +260,20 @@ def complete_unloading(shipment_id: int, db: Session = Depends(get_db)):
     if s.status != ShipmentStatus.UNLOADING:
         raise HTTPException(400, f"当前状态为{s.status.value}，无法完成卸车")
     s.unloading_completed_at = datetime.utcnow()
+
+    if s.unloading_started_at:
+        unloading_duration = (s.unloading_completed_at - s.unloading_started_at).total_seconds() / 60
+        if unloading_duration > 120:
+            alarm = Alarm(
+                shipment_id=shipment_id,
+                alarm_type=AlarmType.UNLOADING_DELAY,
+                description=f"卸车延误：用时{round(unloading_duration, 1)}分钟，超过阈值120分钟",
+                resolved="未处置",
+            )
+            db.add(alarm)
+            db.flush()
+            _create_disposal_for_alarm(db, alarm)
+
     db.commit()
     db.refresh(s)
     return _shipment_to_out(s)
@@ -266,3 +353,247 @@ def dashboard(db: Session = Depends(get_db)):
             arrived_at=s.arrived_at,
         ))
     return items
+
+
+# ── 报警管理 ──────────────────────────────────────────────
+
+@app.post("/alarms", response_model=AlarmOut)
+def create_alarm(data: AlarmCreate, db: Session = Depends(get_db)):
+    s = db.query(ColdChainShipment).filter(ColdChainShipment.id == data.shipment_id).first()
+    if not s:
+        raise HTTPException(404, "货批不存在")
+    alarm = Alarm(
+        shipment_id=data.shipment_id,
+        alarm_type=data.alarm_type,
+        description=data.description,
+        temperature=data.temperature,
+        lower_bound=data.lower_bound,
+        upper_bound=data.upper_bound,
+        resolved="未处置",
+    )
+    db.add(alarm)
+    db.flush()
+    _create_disposal_for_alarm(db, alarm)
+    db.commit()
+    db.refresh(alarm)
+    return alarm
+
+
+@app.get("/alarms", response_model=List[AlarmOut])
+def list_alarms(
+    shipment_id: Optional[int] = Query(None),
+    alarm_type: Optional[AlarmType] = Query(None),
+    db: Session = Depends(get_db),
+):
+    q = db.query(Alarm)
+    if shipment_id:
+        q = q.filter(Alarm.shipment_id == shipment_id)
+    if alarm_type:
+        q = q.filter(Alarm.alarm_type == alarm_type)
+    return q.order_by(Alarm.triggered_at.desc()).all()
+
+
+@app.get("/alarms/{alarm_id}", response_model=AlarmOut)
+def get_alarm(alarm_id: int, db: Session = Depends(get_db)):
+    alarm = db.query(Alarm).filter(Alarm.id == alarm_id).first()
+    if not alarm:
+        raise HTTPException(404, "报警不存在")
+    return alarm
+
+
+# ── 处置单管理 ────────────────────────────────────────────
+
+@app.get("/disposal-orders", response_model=List[DisposalOrderOut])
+def list_disposal_orders(
+    status: Optional[DisposalStatus] = Query(None),
+    shipment_id: Optional[int] = Query(None),
+    assigned_role: Optional[DisposalRole] = Query(None),
+    db: Session = Depends(get_db),
+):
+    q = db.query(DisposalOrder)
+    if status:
+        q = q.filter(DisposalOrder.status == status)
+    if shipment_id:
+        q = q.filter(DisposalOrder.shipment_id == shipment_id)
+    if assigned_role:
+        q = q.filter(DisposalOrder.assigned_role == assigned_role)
+    results = q.order_by(DisposalOrder.created_at.desc()).all()
+    return [_disposal_to_out(d) for d in results]
+
+
+@app.get("/disposal-orders/{order_id}", response_model=DisposalOrderOut)
+def get_disposal_order(order_id: int, db: Session = Depends(get_db)):
+    d = db.query(DisposalOrder).filter(DisposalOrder.id == order_id).first()
+    if not d:
+        raise HTTPException(404, "处置单不存在")
+    return _disposal_to_out(d)
+
+
+@app.post("/disposal-orders/{order_id}/assign", response_model=DisposalOrderOut)
+def assign_disposal_order(order_id: int, data: DisposalAssign, db: Session = Depends(get_db)):
+    d = db.query(DisposalOrder).filter(DisposalOrder.id == order_id).first()
+    if not d:
+        raise HTTPException(404, "处置单不存在")
+    if d.status != DisposalStatus.PENDING_ASSIGN:
+        raise HTTPException(400, f"当前状态为{d.status.value}，无法分派")
+    d.assigned_role = data.assigned_role
+    d.assignee = data.assignee
+    d.assigned_at = datetime.utcnow()
+    d.status = DisposalStatus.IN_PROGRESS
+    db.commit()
+    db.refresh(d)
+    return _disposal_to_out(d)
+
+
+@app.post("/disposal-orders/{order_id}/handle", response_model=DisposalOrderOut)
+def handle_disposal_order(order_id: int, data: DisposalHandle, db: Session = Depends(get_db)):
+    d = db.query(DisposalOrder).filter(DisposalOrder.id == order_id).first()
+    if not d:
+        raise HTTPException(404, "处置单不存在")
+    if d.status != DisposalStatus.IN_PROGRESS:
+        raise HTTPException(400, f"当前状态为{d.status.value}，无法提交处置")
+    d.recheck_temperature = data.recheck_temperature
+    d.remedial_actions = data.remedial_actions
+    d.affects_priority_dispatch = data.affects_priority_dispatch
+    d.handled_at = datetime.utcnow()
+    d.handler = data.handler
+    d.status = DisposalStatus.PENDING_REVIEW
+
+    alarm = db.query(Alarm).filter(Alarm.id == d.alarm_id).first()
+    if alarm:
+        alarm.resolved = "待复核"
+
+    db.commit()
+    db.refresh(d)
+    return _disposal_to_out(d)
+
+
+@app.post("/disposal-orders/{order_id}/review", response_model=DisposalOrderOut)
+def review_disposal_order(order_id: int, data: ReviewRecordCreate, db: Session = Depends(get_db)):
+    d = db.query(DisposalOrder).filter(DisposalOrder.id == order_id).first()
+    if not d:
+        raise HTTPException(404, "处置单不存在")
+    if d.status != DisposalStatus.PENDING_REVIEW:
+        raise HTTPException(400, f"当前状态为{d.status.value}，无法复核")
+
+    review = ReviewRecord(
+        disposal_order_id=order_id,
+        reviewer=data.reviewer,
+        review_result=data.review_result,
+        review_comment=data.review_comment,
+    )
+    db.add(review)
+
+    if data.review_result == "通过":
+        d.status = DisposalStatus.CLOSED
+        d.closed_at = datetime.utcnow()
+        alarm = db.query(Alarm).filter(Alarm.id == d.alarm_id).first()
+        if alarm:
+            alarm.resolved = "已闭环"
+    elif data.review_result == "退回":
+        d.status = DisposalStatus.IN_PROGRESS
+        alarm = db.query(Alarm).filter(Alarm.id == d.alarm_id).first()
+        if alarm:
+            alarm.resolved = "处置中"
+
+    db.commit()
+    db.refresh(d)
+    return _disposal_to_out(d)
+
+
+# ── 货批详情（三段记录） ──────────────────────────────────
+
+@app.get("/shipments/{shipment_id}/detail", response_model=ShipmentDetailOut)
+def get_shipment_detail(shipment_id: int, db: Session = Depends(get_db)):
+    s = db.query(ColdChainShipment).filter(ColdChainShipment.id == shipment_id).first()
+    if not s:
+        raise HTTPException(404, "货批不存在")
+
+    alarms = db.query(Alarm).filter(Alarm.shipment_id == shipment_id).order_by(Alarm.triggered_at.desc()).all()
+    disposal_orders = (
+        db.query(DisposalOrder)
+        .filter(DisposalOrder.shipment_id == shipment_id)
+        .order_by(DisposalOrder.created_at.desc())
+        .all()
+    )
+
+    return ShipmentDetailOut(
+        shipment=_shipment_to_out(s),
+        alarms=alarms,
+        disposal_orders=[_disposal_to_out(d) for d in disposal_orders],
+    )
+
+
+# ── 统计分析 ──────────────────────────────────────────────
+
+@app.get("/stats/alarm-close-time", response_model=AlarmStats)
+def get_alarm_close_stats(db: Session = Depends(get_db)):
+    closed_orders = db.query(DisposalOrder).filter(
+        DisposalOrder.status == DisposalStatus.CLOSED,
+        DisposalOrder.closed_at.isnot(None),
+    ).all()
+
+    total_hours = 0.0
+    count = 0
+    for d in closed_orders:
+        if d.created_at and d.closed_at:
+            delta = d.closed_at - d.created_at
+            total_hours += delta.total_seconds() / 3600
+            count += 1
+
+    avg_hours = round(total_hours / count, 2) if count > 0 else 0.0
+
+    open_count = (
+        db.query(DisposalOrder)
+        .filter(DisposalOrder.status != DisposalStatus.CLOSED)
+        .count()
+    )
+
+    return AlarmStats(
+        avg_close_hours=avg_hours,
+        total_closed=count,
+        total_open=open_count,
+    )
+
+
+@app.get("/stats/repeated-alarms", response_model=List[RepeatedAlarmItem])
+def get_repeated_alarms(limit: int = Query(10, ge=1, le=50), db: Session = Depends(get_db)):
+    results = (
+        db.query(
+            Alarm.shipment_id,
+            func.count(Alarm.id).label("alarm_count"),
+        )
+        .group_by(Alarm.shipment_id)
+        .order_by(desc("alarm_count"))
+        .limit(limit)
+        .all()
+    )
+
+    items = []
+    for shipment_id, alarm_count in results:
+        if alarm_count < 1:
+            continue
+        s = db.query(ColdChainShipment).filter(ColdChainShipment.id == shipment_id).first()
+        if s:
+            items.append(RepeatedAlarmItem(
+                shipment_id=s.id,
+                batch_no=s.batch_no,
+                alarm_count=alarm_count,
+                fruit_category_name=s.fruit_category.name if s.fruit_category else "",
+            ))
+    return items
+
+
+# ── 前端页面 ──────────────────────────────────────────────
+
+STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
+if os.path.isdir(STATIC_DIR):
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/")
+def index():
+    index_path = os.path.join(os.path.dirname(__file__), "static", "index.html")
+    if os.path.exists(index_path):
+        return FileResponse(index_path)
+    return {"message": "东盟鲜果冷链温控追溯系统 API 已启动，请访问 /docs 查看接口文档"}

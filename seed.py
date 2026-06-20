@@ -6,7 +6,12 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from models import Base, FruitCategory, ColdChainShipment, TemperatureReading, ChainBreak, TransportMethod, ShipmentStatus
+from models import (
+    Base, FruitCategory, ColdChainShipment, TemperatureReading, ChainBreak,
+    TransportMethod, ShipmentStatus, Alarm, DisposalOrder, ReviewRecord,
+    AlarmType, DisposalStatus, DisposalRole,
+)
+import uuid
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "chilltrace.db")
 if os.path.exists(DB_PATH):
@@ -135,9 +140,176 @@ for sd in shipments_data:
             db.add(cb)
 
 db.commit()
+
+# ── 报警与处置单种子数据 ──────────────────────────────────
+
+def gen_order_no(ts: datetime) -> str:
+    return f"CZ-{ts.strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:6].upper()}"
+
+shipments = db.query(ColdChainShipment).all()
+shipment_map = {s.batch_no: s for s in shipments}
+
+alarm_seeds = [
+    {
+        "batch": "CC-TH-DL-20260618-001",
+        "type": AlarmType.TEMPERATURE_EXCEED,
+        "desc": "温度超标：当前18.5℃，范围12~16℃",
+        "temp": 18.5,
+        "min": 12.0,
+        "max": 16.0,
+        "offset_hours": 30,
+        "resolved": "已闭环",
+        "disposal": {
+            "status": DisposalStatus.CLOSED,
+            "role": DisposalRole.TRANSPORT,
+            "assignee": "张建国",
+            "recheck_temp": 13.8,
+            "actions": "停靠就近车站检查冷藏机组，发现制冷剂不足，补充R404A制冷剂后温度恢复正常。",
+            "affects_dispatch": "否",
+            "handler": "张建国",
+            "reviewer": "李主管",
+            "review_result": "通过",
+            "review_comment": "处置及时，措施有效。",
+        },
+    },
+    {
+        "batch": "CC-TH-DL-20260618-001",
+        "type": AlarmType.DEVICE_OFFLINE,
+        "desc": "设备断联：冷链箱1号传感器超过30分钟无数据",
+        "offset_hours": 20,
+        "resolved": "已闭环",
+        "disposal": {
+            "status": DisposalStatus.CLOSED,
+            "role": DisposalRole.TRANSPORT,
+            "assignee": "王德海",
+            "actions": "列车员现场检查确认传感器松动，重新插拔接线后恢复通讯。",
+            "affects_dispatch": "否",
+            "handler": "王德海",
+            "reviewer": "李主管",
+            "review_result": "通过",
+        },
+    },
+    {
+        "batch": "CC-MY-SZ-20260617-003",
+        "type": AlarmType.TEMPERATURE_EXCEED,
+        "desc": "温度超标：当前9.2℃，范围4~8℃",
+        "temp": 9.2,
+        "min": 4.0,
+        "max": 8.0,
+        "offset_hours": 24,
+        "resolved": "待复核",
+        "disposal": {
+            "status": DisposalStatus.PENDING_REVIEW,
+            "role": DisposalRole.WAREHOUSE,
+            "assignee": "陈志明",
+            "recheck_temp": 5.2,
+            "actions": "卸车后立即转移至应急冷库预冷2小时，温度已回归正常范围。",
+            "affects_dispatch": "是",
+            "handler": "陈志明",
+        },
+    },
+    {
+        "batch": "CC-MY-SZ-20260617-003",
+        "type": AlarmType.UNLOADING_DELAY,
+        "desc": "卸车延误：用时135分钟，超过阈值120分钟",
+        "offset_hours": 6,
+        "resolved": "处置中",
+        "disposal": {
+            "status": DisposalStatus.IN_PROGRESS,
+            "role": DisposalRole.WAREHOUSE,
+            "assignee": "刘志强",
+        },
+    },
+    {
+        "batch": "CC-VN-HL-20260616-005",
+        "type": AlarmType.TEMPERATURE_EXCEED,
+        "desc": "温度超标：当前12.0℃，范围5~10℃",
+        "temp": 12.0,
+        "min": 5.0,
+        "max": 10.0,
+        "offset_hours": 60,
+        "resolved": "已闭环",
+        "disposal": {
+            "status": DisposalStatus.CLOSED,
+            "role": DisposalRole.TRANSPORT,
+            "assignee": "赵永强",
+            "recheck_temp": 7.1,
+            "actions": "冷藏车组临时故障，切换备用制冷机组，40分钟后温度稳定。",
+            "affects_dispatch": "是",
+            "handler": "赵永强",
+            "reviewer": "王经理",
+            "review_result": "通过",
+            "review_comment": "分拨优先级下调一档，已安排下游客户沟通。",
+        },
+    },
+    {
+        "batch": "CC-VN-MG-20260619-002",
+        "type": AlarmType.DEVICE_OFFLINE,
+        "desc": "设备断联：车载GPS信号丢失超过15分钟",
+        "offset_hours": 5,
+        "resolved": "待分派",
+        "disposal": {
+            "status": DisposalStatus.PENDING_ASSIGN,
+        },
+    },
+]
+
+for seed in alarm_seeds:
+    s = shipment_map.get(seed["batch"])
+    if not s:
+        continue
+
+    alarm_time = now - timedelta(hours=seed["offset_hours"])
+    alarm = Alarm(
+        shipment_id=s.id,
+        alarm_type=seed["type"],
+        description=seed["desc"],
+        temperature=seed.get("temp"),
+        lower_bound=seed.get("min"),
+        upper_bound=seed.get("max"),
+        triggered_at=alarm_time,
+        resolved=seed["resolved"],
+    )
+    db.add(alarm)
+    db.flush()
+
+    dp = seed["disposal"]
+    order = DisposalOrder(
+        alarm_id=alarm.id,
+        shipment_id=s.id,
+        order_no=gen_order_no(alarm_time),
+        status=dp["status"],
+        assigned_role=dp.get("role"),
+        assignee=dp.get("assignee"),
+        assigned_at=alarm_time + timedelta(minutes=10) if dp.get("assignee") else None,
+        recheck_temperature=dp.get("recheck_temp"),
+        remedial_actions=dp.get("actions"),
+        affects_priority_dispatch=dp.get("affects_dispatch"),
+        handled_at=alarm_time + timedelta(hours=2) if dp.get("handler") else None,
+        handler=dp.get("handler"),
+        created_at=alarm_time,
+        closed_at=alarm_time + timedelta(hours=5) if dp["status"] == DisposalStatus.CLOSED else None,
+    )
+    db.add(order)
+    db.flush()
+
+    if dp.get("reviewer"):
+        review = ReviewRecord(
+            disposal_order_id=order.id,
+            reviewer=dp["reviewer"],
+            review_result=dp.get("review_result", "通过"),
+            review_comment=dp.get("review_comment"),
+            reviewed_at=alarm_time + timedelta(hours=4, minutes=30),
+        )
+        db.add(review)
+
+db.commit()
 db.close()
 
 print(f"✅ 种子数据已写入 {DB_PATH}")
 print("  - 5 个水果品类（榴莲/山竹/芒果/龙眼/火龙果）")
 print("  - 5 批冷链货：2 批在途、2 批已到港、1 批分拨完成")
 print("  - 含温度采集与断链记录")
+print("  - 6 条报警记录：温度超标/设备断联/卸车延误")
+print("  - 6 张处置单：涵盖待分派/处置中/待复核/已闭环 各状态")
+print("  - 3 条复核记录")

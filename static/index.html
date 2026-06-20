@@ -1,0 +1,1361 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>东盟鲜果冷链温控追溯系统 - 异常处置闭环</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body {
+        font-family:
+          -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
+          sans-serif;
+        background: #f0f4f8;
+        color: #1a202c;
+        min-height: 100vh;
+      }
+      .header {
+        background: linear-gradient(135deg, #1e3a5f 0%, #2d5a87 100%);
+        color: white;
+        padding: 18px 32px;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+      }
+      .header h1 {
+        font-size: 22px;
+        font-weight: 600;
+      }
+      .header p {
+        font-size: 13px;
+        opacity: 0.85;
+        margin-top: 4px;
+      }
+      .nav {
+        display: flex;
+        gap: 4px;
+        background: white;
+        padding: 0 32px;
+        border-bottom: 1px solid #e2e8f0;
+      }
+      .nav button {
+        padding: 14px 24px;
+        border: none;
+        background: none;
+        cursor: pointer;
+        font-size: 14px;
+        color: #4a5568;
+        border-bottom: 3px solid transparent;
+        transition: all 0.2s;
+        font-weight: 500;
+      }
+      .nav button.active {
+        color: #2b6cb0;
+        border-bottom-color: #2b6cb0;
+        background: #ebf8ff;
+      }
+      .nav button:hover {
+        color: #2b6cb0;
+      }
+      .container {
+        padding: 24px 32px;
+        max-width: 1600px;
+        margin: 0 auto;
+      }
+      .page {
+        display: none;
+      }
+      .page.active {
+        display: block;
+      }
+
+      .stat-cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 16px;
+        margin-bottom: 24px;
+      }
+      .stat-card {
+        background: white;
+        border-radius: 10px;
+        padding: 20px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+      }
+      .stat-card .label {
+        font-size: 13px;
+        color: #718096;
+        margin-bottom: 8px;
+      }
+      .stat-card .value {
+        font-size: 28px;
+        font-weight: 700;
+        color: #2d3748;
+      }
+      .stat-card .unit {
+        font-size: 14px;
+        color: #718096;
+        font-weight: 400;
+        margin-left: 4px;
+      }
+      .stat-card.blue .value {
+        color: #2b6cb0;
+      }
+      .stat-card.red .value {
+        color: #e53e3e;
+      }
+      .stat-card.orange .value {
+        color: #dd6b20;
+      }
+      .stat-card.green .value {
+        color: #38a169;
+      }
+
+      .section-title {
+        font-size: 16px;
+        font-weight: 600;
+        color: #2d3748;
+        margin-bottom: 14px;
+        padding-left: 10px;
+        border-left: 4px solid #2b6cb0;
+      }
+
+      .card {
+        background: white;
+        border-radius: 10px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+        margin-bottom: 20px;
+        overflow: hidden;
+      }
+      .card-header {
+        padding: 14px 20px;
+        border-bottom: 1px solid #edf2f7;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .card-header h3 {
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .card-body {
+        padding: 20px;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      th,
+      td {
+        padding: 12px 14px;
+        text-align: left;
+        font-size: 13px;
+      }
+      th {
+        background: #f7fafc;
+        color: #4a5568;
+        font-weight: 600;
+        border-bottom: 2px solid #e2e8f0;
+      }
+      td {
+        border-bottom: 1px solid #edf2f7;
+        color: #2d3748;
+      }
+      tr:hover td {
+        background: #f7fafc;
+      }
+
+      .badge {
+        display: inline-block;
+        padding: 3px 10px;
+        border-radius: 20px;
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .badge-red {
+        background: #fed7d7;
+        color: #c53030;
+      }
+      .badge-orange {
+        background: #feebc8;
+        color: #c05621;
+      }
+      .badge-blue {
+        background: #bee3f8;
+        color: #2b6cb0;
+      }
+      .badge-green {
+        background: #c6f6d5;
+        color: #276749;
+      }
+      .badge-gray {
+        background: #e2e8f0;
+        color: #4a5568;
+      }
+      .badge-purple {
+        background: #e9d8fd;
+        color: #553c9a;
+      }
+
+      .btn {
+        padding: 6px 14px;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 500;
+        transition: all 0.2s;
+      }
+      .btn-primary {
+        background: #2b6cb0;
+        color: white;
+      }
+      .btn-primary:hover {
+        background: #2c5282;
+      }
+      .btn-success {
+        background: #38a169;
+        color: white;
+      }
+      .btn-success:hover {
+        background: #2f855a;
+      }
+      .btn-warning {
+        background: #dd6b20;
+        color: white;
+      }
+      .btn-warning:hover {
+        background: #c05621;
+      }
+      .btn-default {
+        background: #e2e8f0;
+        color: #2d3748;
+      }
+      .btn-default:hover {
+        background: #cbd5e0;
+      }
+      .btn-sm {
+        padding: 4px 10px;
+        font-size: 11px;
+      }
+
+      .modal-overlay {
+        display: none;
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: rgba(0, 0, 0, 0.5);
+        z-index: 1000;
+        justify-content: center;
+        align-items: center;
+      }
+      .modal-overlay.active {
+        display: flex;
+      }
+      .modal {
+        background: white;
+        border-radius: 12px;
+        width: 500px;
+        max-width: 90%;
+        max-height: 85vh;
+        overflow-y: auto;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+      }
+      .modal-header {
+        padding: 18px 24px;
+        border-bottom: 1px solid #edf2f7;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .modal-header h3 {
+        font-size: 16px;
+        font-weight: 600;
+      }
+      .modal-close {
+        background: none;
+        border: none;
+        font-size: 20px;
+        cursor: pointer;
+        color: #718096;
+      }
+      .modal-body {
+        padding: 20px 24px;
+      }
+      .modal-footer {
+        padding: 14px 24px;
+        border-top: 1px solid #edf2f7;
+        display: flex;
+        gap: 10px;
+        justify-content: flex-end;
+      }
+
+      .form-group {
+        margin-bottom: 16px;
+      }
+      .form-group label {
+        display: block;
+        font-size: 13px;
+        color: #4a5568;
+        margin-bottom: 6px;
+        font-weight: 500;
+      }
+      .form-group input,
+      .form-group select,
+      .form-group textarea {
+        width: 100%;
+        padding: 9px 12px;
+        border: 1px solid #cbd5e0;
+        border-radius: 6px;
+        font-size: 13px;
+        outline: none;
+        transition: border-color 0.2s;
+      }
+      .form-group input:focus,
+      .form-group select:focus,
+      .form-group textarea:focus {
+        border-color: #2b6cb0;
+      }
+      .form-group textarea {
+        resize: vertical;
+        min-height: 80px;
+      }
+      .form-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+
+      .timeline {
+        position: relative;
+        padding-left: 28px;
+      }
+      .timeline::before {
+        content: "";
+        position: absolute;
+        left: 8px;
+        top: 6px;
+        bottom: 6px;
+        width: 2px;
+        background: #e2e8f0;
+      }
+      .timeline-item {
+        position: relative;
+        padding-bottom: 20px;
+      }
+      .timeline-item:last-child {
+        padding-bottom: 0;
+      }
+      .timeline-item::before {
+        content: "";
+        position: absolute;
+        left: -24px;
+        top: 4px;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: #2b6cb0;
+        border: 3px solid white;
+        box-shadow: 0 0 0 2px #bee3f8;
+      }
+      .timeline-item.alarm::before {
+        background: #e53e3e;
+        box-shadow: 0 0 0 2px #fed7d7;
+      }
+      .timeline-item.disposal::before {
+        background: #dd6b20;
+        box-shadow: 0 0 0 2px #feebc8;
+      }
+      .timeline-item.review::before {
+        background: #38a169;
+        box-shadow: 0 0 0 2px #c6f6d5;
+      }
+      .timeline-time {
+        font-size: 12px;
+        color: #718096;
+        margin-bottom: 4px;
+      }
+      .timeline-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: #2d3748;
+        margin-bottom: 4px;
+      }
+      .timeline-desc {
+        font-size: 13px;
+        color: #4a5568;
+        line-height: 1.6;
+      }
+      .timeline-meta {
+        margin-top: 6px;
+        font-size: 12px;
+        color: #718096;
+      }
+
+      .empty {
+        padding: 40px;
+        text-align: center;
+        color: #a0aec0;
+        font-size: 14px;
+      }
+
+      .rank-list {
+        list-style: none;
+      }
+      .rank-list li {
+        display: flex;
+        align-items: center;
+        padding: 12px 0;
+        border-bottom: 1px solid #edf2f7;
+      }
+      .rank-list li:last-child {
+        border-bottom: none;
+      }
+      .rank-num {
+        width: 30px;
+        height: 30px;
+        border-radius: 6px;
+        background: #e2e8f0;
+        color: #4a5568;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 600;
+        font-size: 13px;
+        margin-right: 14px;
+        flex-shrink: 0;
+      }
+      .rank-list li:nth-child(1) .rank-num {
+        background: #fbd38d;
+        color: #744210;
+      }
+      .rank-list li:nth-child(2) .rank-num {
+        background: #e2e8f0;
+        color: #4a5568;
+      }
+      .rank-list li:nth-child(3) .rank-num {
+        background: #f6ad55;
+        color: #744210;
+      }
+      .rank-info {
+        flex: 1;
+      }
+      .rank-info .batch {
+        font-size: 13px;
+        font-weight: 600;
+        color: #2d3748;
+      }
+      .rank-info .cat {
+        font-size: 12px;
+        color: #718096;
+        margin-top: 2px;
+      }
+      .rank-count {
+        font-size: 18px;
+        font-weight: 700;
+        color: #e53e3e;
+      }
+      .rank-count span {
+        font-size: 12px;
+        font-weight: 400;
+        color: #718096;
+      }
+
+      .detail-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 14px;
+        margin-bottom: 20px;
+      }
+      .detail-item .lbl {
+        font-size: 12px;
+        color: #718096;
+        margin-bottom: 3px;
+      }
+      .detail-item .val {
+        font-size: 14px;
+        font-weight: 500;
+        color: #2d3748;
+      }
+
+      .back-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: #2b6cb0;
+        cursor: pointer;
+        font-size: 14px;
+        margin-bottom: 16px;
+      }
+      .back-link:hover {
+        text-decoration: underline;
+      }
+
+      .filters {
+        display: flex;
+        gap: 10px;
+        margin-bottom: 16px;
+        flex-wrap: wrap;
+      }
+      .filters select,
+      .filters input {
+        padding: 7px 12px;
+        border: 1px solid #cbd5e0;
+        border-radius: 6px;
+        font-size: 13px;
+        outline: none;
+        background: white;
+      }
+      .filters button {
+        padding: 7px 16px;
+        background: #2b6cb0;
+        color: white;
+        border: none;
+        border-radius: 6px;
+        font-size: 13px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <h1>🍈 东盟鲜果冷链温控追溯系统</h1>
+      <p>异常处置闭环管理 · 报警 → 处置 → 复核 全流程追溯</p>
+    </div>
+
+    <div class="nav">
+      <button class="active" data-page="dashboard">仪表盘</button>
+      <button data-page="disposals">处置单管理</button>
+      <button data-page="shipments">货批追溯</button>
+      <button data-page="stats">统计分析</button>
+    </div>
+
+    <div class="container">
+      <!-- 仪表盘 -->
+      <div class="page active" id="page-dashboard">
+        <div class="stat-cards">
+          <div class="stat-card red">
+            <div class="label">待分派处置单</div>
+            <div class="value" id="stat-pending">-</div>
+          </div>
+          <div class="stat-card orange">
+            <div class="label">处置中</div>
+            <div class="value" id="stat-progress">-</div>
+          </div>
+          <div class="stat-card blue">
+            <div class="label">待复核</div>
+            <div class="value" id="stat-review">-</div>
+          </div>
+          <div class="stat-card green">
+            <div class="label">已闭环</div>
+            <div class="value" id="stat-closed">-</div>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1.5fr 1fr; gap: 20px">
+          <div class="card">
+            <div class="card-header"><h3>🔥 最新处置单</h3></div>
+            <div class="card-body">
+              <table>
+                <thead>
+                  <tr>
+                    <th>处置单号</th>
+                    <th>货批</th>
+                    <th>异常类型</th>
+                    <th>状态</th>
+                    <th>指派人</th>
+                    <th>创建时间</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="dashboard-disposals"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><h3>⚠️ 重复报警货批 TOP 5</h3></div>
+            <div class="card-body">
+              <ul class="rank-list" id="dashboard-rank"></ul>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 处置单管理 -->
+      <div class="page" id="page-disposals">
+        <div class="card">
+          <div class="card-header"><h3>处置单列表</h3></div>
+          <div class="card-body">
+            <div class="filters">
+              <select id="filter-status">
+                <option value="">全部状态</option>
+                <option value="待分派">待分派</option>
+                <option value="处置中">处置中</option>
+                <option value="待复核">待复核</option>
+                <option value="已闭环">已闭环</option>
+              </select>
+              <select id="filter-role">
+                <option value="">全部角色</option>
+                <option value="仓储负责人">仓储负责人</option>
+                <option value="运输负责人">运输负责人</option>
+              </select>
+              <button onclick="loadDisposals()">筛选</button>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>处置单号</th>
+                  <th>货批</th>
+                  <th>异常类型</th>
+                  <th>状态</th>
+                  <th>负责角色</th>
+                  <th>指派人</th>
+                  <th>复测温度</th>
+                  <th>影响优先分拨</th>
+                  <th>创建时间</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="disposals-table"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- 货批追溯 -->
+      <div class="page" id="page-shipments">
+        <div id="shipment-list-view">
+          <div class="card">
+            <div class="card-header"><h3>冷链货批列表</h3></div>
+            <div class="card-body">
+              <table>
+                <thead>
+                  <tr>
+                    <th>批次号</th>
+                    <th>品类</th>
+                    <th>起运地</th>
+                    <th>目的地</th>
+                    <th>运输方式</th>
+                    <th>状态</th>
+                    <th>报警数</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="shipments-table"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="shipment-detail-view" style="display: none">
+          <div class="back-link" onclick="showShipmentList()">
+            ← 返回货批列表
+          </div>
+          <div class="card">
+            <div class="card-header"><h3 id="detail-title">货批详情</h3></div>
+            <div class="card-body">
+              <div class="detail-grid" id="detail-basic"></div>
+            </div>
+          </div>
+          <div
+            style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px"
+          >
+            <div class="card">
+              <div class="card-header">
+                <h3 style="color: #e53e3e">🔴 报警记录</h3>
+              </div>
+              <div class="card-body">
+                <div class="timeline" id="detail-alarms"></div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <h3 style="color: #dd6b20">🟠 处置记录</h3>
+              </div>
+              <div class="card-body">
+                <div class="timeline" id="detail-disposals"></div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <h3 style="color: #38a169">🟢 复核记录</h3>
+              </div>
+              <div class="card-body">
+                <div class="timeline" id="detail-reviews"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 统计分析 -->
+      <div class="page" id="page-stats">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px">
+          <div class="card">
+            <div class="card-header"><h3>⏱ 异常平均关闭时长</h3></div>
+            <div class="card-body">
+              <div
+                class="stat-cards"
+                style="grid-template-columns: 1fr 1fr 1fr; margin: 0"
+              >
+                <div class="stat-card blue">
+                  <div class="label">平均关闭时长</div>
+                  <div class="value" id="stat-avg-hours">
+                    -<span class="unit">小时</span>
+                  </div>
+                </div>
+                <div class="stat-card green">
+                  <div class="label">已闭环处置单</div>
+                  <div class="value" id="stat-total-closed">-</div>
+                </div>
+                <div class="stat-card orange">
+                  <div class="label">进行中处置单</div>
+                  <div class="value" id="stat-total-open">-</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><h3>🏆 重复报警货批排行</h3></div>
+            <div class="card-body">
+              <ul class="rank-list" id="stats-rank"></ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h3>📊 全部异常处置清单</h3></div>
+          <div class="card-body">
+            <table>
+              <thead>
+                <tr>
+                  <th>处置单号</th>
+                  <th>货批</th>
+                  <th>异常类型</th>
+                  <th>状态</th>
+                  <th>经办人</th>
+                  <th>补救措施</th>
+                  <th>影响分拨</th>
+                  <th>创建</th>
+                  <th>关闭</th>
+                  <th>耗时</th>
+                </tr>
+              </thead>
+              <tbody id="stats-disposals"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 分派弹窗 -->
+    <div class="modal-overlay" id="modal-assign">
+      <div class="modal">
+        <div class="modal-header">
+          <h3>分派处置单</h3>
+          <button class="modal-close" onclick="closeModal('modal-assign')">
+            ×
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label>负责角色</label>
+            <select id="assign-role">
+              <option value="仓储负责人">仓储负责人</option>
+              <option value="运输负责人">运输负责人</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>指派人员姓名</label>
+            <input type="text" id="assign-assignee" placeholder="请输入姓名" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-default" onclick="closeModal('modal-assign')">
+            取消
+          </button>
+          <button class="btn btn-primary" onclick="submitAssign()">
+            确认分派
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 处置弹窗 -->
+    <div class="modal-overlay" id="modal-handle">
+      <div class="modal">
+        <div class="modal-header">
+          <h3>提交处置结果</h3>
+          <button class="modal-close" onclick="closeModal('modal-handle')">
+            ×
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label>复测温度 (℃)</label>
+            <input
+              type="number"
+              step="0.1"
+              id="handle-temp"
+              placeholder="请输入复测温度"
+            />
+          </div>
+          <div class="form-group">
+            <label>补救措施</label>
+            <textarea
+              id="handle-actions"
+              placeholder="请详细描述采取的补救措施..."
+            ></textarea>
+          </div>
+          <div class="form-group">
+            <label>是否影响优先分拨</label>
+            <select id="handle-dispatch">
+              <option value="是">是</option>
+              <option value="否">否</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>处置人</label>
+            <input
+              type="text"
+              id="handle-handler"
+              placeholder="请输入处置人姓名"
+            />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-default" onclick="closeModal('modal-handle')">
+            取消
+          </button>
+          <button class="btn btn-primary" onclick="submitHandle()">
+            提交处置
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 复核弹窗 -->
+    <div class="modal-overlay" id="modal-review">
+      <div class="modal">
+        <div class="modal-header">
+          <h3>复核处置结果</h3>
+          <button class="modal-close" onclick="closeModal('modal-review')">
+            ×
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label>复核结果</label>
+            <select id="review-result">
+              <option value="通过">通过 (闭环)</option>
+              <option value="退回">退回 (重新处置)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>复核人</label>
+            <input
+              type="text"
+              id="review-reviewer"
+              placeholder="请输入复核人姓名"
+            />
+          </div>
+          <div class="form-group">
+            <label>复核意见</label>
+            <textarea
+              id="review-comment"
+              placeholder="请输入复核意见..."
+            ></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-default" onclick="closeModal('modal-review')">
+            取消
+          </button>
+          <button class="btn btn-success" onclick="submitReview()">
+            确认复核
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const API = "";
+      let currentOrderId = null;
+
+      function fmt(t) {
+        if (!t) return "-";
+        const d = new Date(t);
+        const p = (n) => String(n).padStart(2, "0");
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+      }
+
+      function statusBadge(s) {
+        const map = {
+          待分派: "badge-gray",
+          处置中: "badge-orange",
+          待复核: "badge-blue",
+          已闭环: "badge-green",
+        };
+        return `<span class="badge ${map[s] || "badge-gray"}">${s}</span>`;
+      }
+
+      function alarmBadge(t) {
+        const map = {
+          温度超标: "badge-red",
+          设备断联: "badge-purple",
+          卸车延误: "badge-orange",
+        };
+        return `<span class="badge ${map[t] || "badge-gray"}">${t}</span>`;
+      }
+
+      async function api(url, method = "GET", body) {
+        const opt = { method, headers: { "Content-Type": "application/json" } };
+        if (body) opt.body = JSON.stringify(body);
+        const r = await fetch(API + url, opt);
+        return r.json();
+      }
+
+      // 导航切换
+      document.querySelectorAll(".nav button").forEach((btn) => {
+        btn.onclick = () => {
+          document
+            .querySelectorAll(".nav button")
+            .forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          const page = btn.dataset.page;
+          document
+            .querySelectorAll(".page")
+            .forEach((p) => p.classList.remove("active"));
+          document.getElementById("page-" + page).classList.add("active");
+          if (page === "dashboard") loadDashboard();
+          if (page === "disposals") loadDisposals();
+          if (page === "shipments") loadShipments();
+          if (page === "stats") loadStats();
+        };
+      });
+
+      // 仪表盘
+      async function loadDashboard() {
+        const orders = await api("/disposal-orders");
+        const counts = { 待分派: 0, 处置中: 0, 待复核: 0, 已闭环: 0 };
+        orders.forEach((o) => counts[o.status]++);
+        document.getElementById("stat-pending").textContent = counts["待分派"];
+        document.getElementById("stat-progress").textContent = counts["处置中"];
+        document.getElementById("stat-review").textContent = counts["待复核"];
+        document.getElementById("stat-closed").textContent = counts["已闭环"];
+
+        const tbody = document.getElementById("dashboard-disposals");
+        const recent = orders.slice(0, 6);
+        if (recent.length === 0) {
+          tbody.innerHTML =
+            '<tr><td colspan="7" class="empty">暂无处置单</td></tr>';
+        } else {
+          tbody.innerHTML = recent
+            .map(
+              (o) => `
+      <tr>
+        <td style="font-family:monospace; font-size:12px;">${o.order_no}</td>
+        <td>
+          <button class="btn btn-default btn-sm" onclick="openShipmentDetail(${o.shipment_id})">查看货批</button>
+        </td>
+        <td>${alarmBadge(orders.length ? "加载中" : "")}</td>
+        <td>${statusBadge(o.status)}</td>
+        <td>${o.assignee || "-"}</td>
+        <td>${fmt(o.created_at)}</td>
+        <td>${disposalActions(o)}</td>
+      </tr>
+    `,
+            )
+            .join("");
+          recent.forEach(async (o, i) => {
+            const alarm = await api(`/alarms/${o.alarm_id}`);
+            const cells = tbody.querySelectorAll("tr");
+            if (cells[i])
+              cells[i].querySelectorAll("td")[2].innerHTML = alarmBadge(
+                alarm.alarm_type,
+              );
+          });
+        }
+
+        const rank = await api("/stats/repeated-alarms?limit=5");
+        const ul = document.getElementById("dashboard-rank");
+        if (rank.length === 0) {
+          ul.innerHTML = '<li class="empty">暂无数据</li>';
+        } else {
+          ul.innerHTML = rank
+            .map(
+              (r) => `
+      <li>
+        <div class="rank-num"></div>
+        <div class="rank-info">
+          <div class="batch">${r.batch_no}</div>
+          <div class="cat">${r.fruit_category_name}</div>
+        </div>
+        <div class="rank-count">${r.alarm_count}<span>次</span></div>
+      </li>
+    `,
+            )
+            .join("");
+          ul.querySelectorAll(".rank-num").forEach(
+            (el, i) => (el.textContent = i + 1),
+          );
+        }
+      }
+
+      function disposalActions(o) {
+        let btns = "";
+        if (o.status === "待分派")
+          btns += `<button class="btn btn-warning btn-sm" onclick="openAssign(${o.id})">分派</button> `;
+        if (o.status === "处置中")
+          btns += `<button class="btn btn-primary btn-sm" onclick="openHandle(${o.id})">处置</button> `;
+        if (o.status === "待复核")
+          btns += `<button class="btn btn-success btn-sm" onclick="openReview(${o.id})">复核</button> `;
+        btns += `<button class="btn btn-default btn-sm" onclick="viewOrder(${o.id})">详情</button>`;
+        return btns;
+      }
+
+      // 处置单管理
+      async function loadDisposals() {
+        const status = document.getElementById("filter-status").value;
+        const role = document.getElementById("filter-role").value;
+        let url = "/disposal-orders?";
+        if (status) url += `status=${encodeURIComponent(status)}&`;
+        if (role) url += `assigned_role=${encodeURIComponent(role)}&`;
+        const orders = await api(url);
+        const tbody = document.getElementById("disposals-table");
+        if (orders.length === 0) {
+          tbody.innerHTML =
+            '<tr><td colspan="10" class="empty">暂无处置单</td></tr>';
+          return;
+        }
+        tbody.innerHTML = orders
+          .map(
+            (o) => `
+    <tr>
+      <td style="font-family:monospace; font-size:12px;">${o.order_no}</td>
+      <td>
+        <button class="btn btn-default btn-sm" onclick="openShipmentDetail(${o.shipment_id})">查看货批</button>
+      </td>
+      <td data-alarm="${o.alarm_id}">-</td>
+      <td>${statusBadge(o.status)}</td>
+      <td>${o.assigned_role ? `<span class="badge badge-blue">${o.assigned_role}</span>` : "-"}</td>
+      <td>${o.assignee || "-"}</td>
+      <td>${o.recheck_temperature != null ? o.recheck_temperature + "℃" : "-"}</td>
+      <td>${o.affects_priority_dispatch ? (o.affects_priority_dispatch === "是" ? '<span class="badge badge-red">是</span>' : '<span class="badge badge-green">否</span>') : "-"}</td>
+      <td>${fmt(o.created_at)}</td>
+      <td>${disposalActions(o)}</td>
+    </tr>
+  `,
+          )
+          .join("");
+        orders.forEach(async (o, i) => {
+          const alarm = await api(`/alarms/${o.alarm_id}`);
+          const cells = tbody.querySelectorAll("tr");
+          if (cells[i])
+            cells[i].querySelector("[data-alarm]").innerHTML = alarmBadge(
+              alarm.alarm_type,
+            );
+        });
+      }
+
+      // 货批列表
+      async function loadShipments() {
+        const list = await api("/shipments");
+        const tbody = document.getElementById("shipments-table");
+        tbody.innerHTML = list
+          .map(
+            (s) => `
+    <tr>
+      <td style="font-family:monospace; font-weight:600;">${s.batch_no}</td>
+      <td>${s.fruit_category_name}</td>
+      <td>${s.origin}</td>
+      <td>${s.destination}</td>
+      <td>${s.transport_method}</td>
+      <td>${statusBadge(s.status)}</td>
+      <td><span class="badge badge-red">${s.chain_break_count || 0} 次</span></td>
+      <td><button class="btn btn-primary btn-sm" onclick="openShipmentDetail(${s.id})">追溯详情</button></td>
+    </tr>
+  `,
+          )
+          .join("");
+      }
+
+      async function openShipmentDetail(id) {
+        document
+          .querySelectorAll(".nav button")
+          .forEach((b) => b.classList.remove("active"));
+        document
+          .querySelector('[data-page="shipments"]')
+          .classList.add("active");
+        document
+          .querySelectorAll(".page")
+          .forEach((p) => p.classList.remove("active"));
+        document.getElementById("page-shipments").classList.add("active");
+
+        const data = await api(`/shipments/${id}/detail`);
+        document.getElementById("shipment-list-view").style.display = "none";
+        document.getElementById("shipment-detail-view").style.display = "block";
+
+        document.getElementById("detail-title").textContent =
+          `货批详情 - ${data.shipment.batch_no}`;
+        const s = data.shipment;
+        document.getElementById("detail-basic").innerHTML = `
+    <div class="detail-item"><div class="lbl">批次号</div><div class="val">${s.batch_no}</div></div>
+    <div class="detail-item"><div class="lbl">水果品类</div><div class="val">${s.fruit_category_name}</div></div>
+    <div class="detail-item"><div class="lbl">运输方式</div><div class="val">${s.transport_method}</div></div>
+    <div class="detail-item"><div class="lbl">当前状态</div><div class="val">${statusBadge(s.status)}</div></div>
+    <div class="detail-item"><div class="lbl">起运地</div><div class="val">${s.origin}</div></div>
+    <div class="detail-item"><div class="lbl">目的地</div><div class="val">${s.destination}</div></div>
+    <div class="detail-item"><div class="lbl">保鲜方式</div><div class="val">${s.preservation_methods}</div></div>
+    <div class="detail-item"><div class="lbl">创建时间</div><div class="val">${fmt(s.created_at)}</div></div>
+  `;
+
+        const alarms = data.alarms;
+        document.getElementById("detail-alarms").innerHTML = alarms.length
+          ? alarms
+              .map(
+                (a) => `
+    <div class="timeline-item alarm">
+      <div class="timeline-time">${fmt(a.triggered_at)}</div>
+      <div class="timeline-title">${alarmBadge(a.alarm_type)} ${a.resolved}</div>
+      <div class="timeline-desc">${a.description || "-"}</div>
+      ${a.temperature != null ? `<div class="timeline-meta">温度: ${a.temperature}℃ (范围 ${a.lower_bound}~${a.upper_bound}℃)</div>` : ""}
+    </div>
+  `,
+              )
+              .join("")
+          : '<div class="empty">暂无报警记录</div>';
+
+        const disposals = data.disposal_orders;
+        document.getElementById("detail-disposals").innerHTML = disposals.length
+          ? disposals
+              .map(
+                (d) => `
+    <div class="timeline-item disposal">
+      <div class="timeline-time">${fmt(d.created_at)}</div>
+      <div class="timeline-title">${statusBadge(d.status)} ${d.order_no.slice(-6)}</div>
+      ${d.remedial_actions ? `<div class="timeline-desc">${d.remedial_actions}</div>` : ""}
+      <div class="timeline-meta">
+        ${d.assignee ? `处置人: ${d.assignee}` : ""}
+        ${d.assigned_role ? ` · 角色: ${d.assigned_role}` : ""}
+        ${d.recheck_temperature != null ? ` · 复测: ${d.recheck_temperature}℃` : ""}
+        ${d.affects_priority_dispatch ? ` · 影响分拨: ${d.affects_priority_dispatch}` : ""}
+      </div>
+    </div>
+  `,
+              )
+              .join("")
+          : '<div class="empty">暂无处置记录</div>';
+
+        const allReviews = disposals.flatMap((d) =>
+          d.review_records.map((r) => ({ ...r, order_no: d.order_no })),
+        );
+        document.getElementById("detail-reviews").innerHTML = allReviews.length
+          ? allReviews
+              .map(
+                (r) => `
+    <div class="timeline-item review">
+      <div class="timeline-time">${fmt(r.reviewed_at)}</div>
+      <div class="timeline-title">
+        <span class="badge ${r.review_result === "通过" ? "badge-green" : "badge-orange"}">${r.review_result}</span>
+        ${r.order_no.slice(-6)}
+      </div>
+      ${r.review_comment ? `<div class="timeline-desc">${r.review_comment}</div>` : ""}
+      <div class="timeline-meta">复核人: ${r.reviewer}</div>
+    </div>
+  `,
+              )
+              .join("")
+          : '<div class="empty">暂无复核记录</div>';
+      }
+
+      function showShipmentList() {
+        document.getElementById("shipment-list-view").style.display = "block";
+        document.getElementById("shipment-detail-view").style.display = "none";
+      }
+
+      // 统计
+      async function loadStats() {
+        const stats = await api("/stats/alarm-close-time");
+        document.getElementById("stat-avg-hours").innerHTML =
+          stats.avg_close_hours + '<span class="unit">小时</span>';
+        document.getElementById("stat-total-closed").textContent =
+          stats.total_closed;
+        document.getElementById("stat-total-open").textContent =
+          stats.total_open;
+
+        const rank = await api("/stats/repeated-alarms?limit=10");
+        const ul = document.getElementById("stats-rank");
+        if (rank.length === 0) {
+          ul.innerHTML = '<li class="empty">暂无数据</li>';
+        } else {
+          ul.innerHTML = rank
+            .map(
+              (r) => `
+      <li>
+        <div class="rank-num"></div>
+        <div class="rank-info">
+          <div class="batch">${r.batch_no}</div>
+          <div class="cat">${r.fruit_category_name}</div>
+        </div>
+        <div class="rank-count">${r.alarm_count}<span>次</span></div>
+      </li>
+    `,
+            )
+            .join("");
+          ul.querySelectorAll(".rank-num").forEach(
+            (el, i) => (el.textContent = i + 1),
+          );
+        }
+
+        const orders = await api("/disposal-orders");
+        const tbody = document.getElementById("stats-disposals");
+        if (orders.length === 0) {
+          tbody.innerHTML =
+            '<tr><td colspan="10" class="empty">暂无数据</td></tr>';
+        } else {
+          tbody.innerHTML = orders
+            .map((o) => {
+              let duration = "-";
+              if (o.created_at && o.closed_at) {
+                const h =
+                  (new Date(o.closed_at) - new Date(o.created_at)) / 3600000;
+                duration = h.toFixed(2) + " 小时";
+              }
+              return `
+        <tr>
+          <td style="font-family:monospace; font-size:12px;">${o.order_no}</td>
+          <td><button class="btn btn-default btn-sm" onclick="openShipmentDetail(${o.shipment_id})">货批</button></td>
+          <td data-alarm2="${o.alarm_id}">-</td>
+          <td>${statusBadge(o.status)}</td>
+          <td>${o.assignee || o.handler || "-"}</td>
+          <td style="max-width:220px;">${o.remedial_actions ? o.remedial_actions.slice(0, 40) + "..." : "-"}</td>
+          <td>${o.affects_priority_dispatch ? (o.affects_priority_dispatch === "是" ? '<span class="badge badge-red">是</span>' : '<span class="badge badge-green">否</span>') : "-"}</td>
+          <td>${fmt(o.created_at)}</td>
+          <td>${fmt(o.closed_at)}</td>
+          <td><strong>${duration}</strong></td>
+        </tr>
+      `;
+            })
+            .join("");
+          orders.forEach(async (o, i) => {
+            const alarm = await api(`/alarms/${o.alarm_id}`);
+            const cells = tbody.querySelectorAll("tr");
+            if (cells[i])
+              cells[i].querySelector("[data-alarm2]").innerHTML = alarmBadge(
+                alarm.alarm_type,
+              );
+          });
+        }
+      }
+
+      // 弹窗操作
+      function closeModal(id) {
+        document.getElementById(id).classList.remove("active");
+      }
+      function openAssign(id) {
+        currentOrderId = id;
+        document.getElementById("assign-assignee").value = "";
+        document.getElementById("modal-assign").classList.add("active");
+      }
+      function openHandle(id) {
+        currentOrderId = id;
+        ["handle-temp", "handle-actions", "handle-handler"].forEach(
+          (i) => (document.getElementById(i).value = ""),
+        );
+        document.getElementById("modal-handle").classList.add("active");
+      }
+      function openReview(id) {
+        currentOrderId = id;
+        ["review-reviewer", "review-comment"].forEach(
+          (i) => (document.getElementById(i).value = ""),
+        );
+        document.getElementById("modal-review").classList.add("active");
+      }
+
+      async function viewOrder(id) {
+        const d = await api(`/disposal-orders/${id}`);
+        alert(
+          `处置单 ${d.order_no}\n状态: ${d.status}\n指派人: ${d.assignee || "-"}\n处置措施: ${d.remedial_actions || "-"}\n复核记录: ${d.review_records.length} 条`,
+        );
+      }
+
+      async function submitAssign() {
+        const role = document.getElementById("assign-role").value;
+        const assignee = document
+          .getElementById("assign-assignee")
+          .value.trim();
+        if (!assignee) {
+          alert("请输入指派人员姓名");
+          return;
+        }
+        await api(`/disposal-orders/${currentOrderId}/assign`, "POST", {
+          assigned_role: role,
+          assignee,
+        });
+        closeModal("modal-assign");
+        refreshCurrentPage();
+      }
+
+      async function submitHandle() {
+        const temp = document.getElementById("handle-temp").value;
+        const actions = document.getElementById("handle-actions").value.trim();
+        const dispatch = document.getElementById("handle-dispatch").value;
+        const handler = document.getElementById("handle-handler").value.trim();
+        if (!actions) {
+          alert("请填写补救措施");
+          return;
+        }
+        if (!handler) {
+          alert("请输入处置人");
+          return;
+        }
+        const body = {
+          remedial_actions: actions,
+          affects_priority_dispatch: dispatch,
+          handler,
+        };
+        if (temp) body.recheck_temperature = parseFloat(temp);
+        await api(`/disposal-orders/${currentOrderId}/handle`, "POST", body);
+        closeModal("modal-handle");
+        refreshCurrentPage();
+      }
+
+      async function submitReview() {
+        const result = document.getElementById("review-result").value;
+        const reviewer = document
+          .getElementById("review-reviewer")
+          .value.trim();
+        const comment = document.getElementById("review-comment").value.trim();
+        if (!reviewer) {
+          alert("请输入复核人");
+          return;
+        }
+        await api(`/disposal-orders/${currentOrderId}/review`, "POST", {
+          reviewer,
+          review_result: result,
+          review_comment: comment || undefined,
+        });
+        closeModal("modal-review");
+        refreshCurrentPage();
+      }
+
+      function refreshCurrentPage() {
+        const active =
+          document.querySelector(".nav button.active").dataset.page;
+        if (active === "dashboard") loadDashboard();
+        if (active === "disposals") loadDisposals();
+        if (active === "stats") loadStats();
+      }
+
+      // 初始化
+      loadDashboard();
+    </script>
+  </body>
+</html>

@@ -1,7 +1,7 @@
 from pydantic import BaseModel, Field
 from datetime import datetime
-from typing import Optional
-from models import TransportMethod, ShipmentStatus
+from typing import Optional, List
+from models import TransportMethod, ShipmentStatus, AlarmType, DisposalStatus, DisposalRole
 
 
 class FruitCategoryCreate(BaseModel):
@@ -91,3 +91,96 @@ class DashboardItem(BaseModel):
     chain_break_count: int = 0
     created_at: datetime
     arrived_at: Optional[datetime] = None
+
+
+class AlarmOut(BaseModel):
+    id: int
+    shipment_id: int
+    alarm_type: AlarmType
+    description: Optional[str] = None
+    temperature: Optional[float] = None
+    lower_bound: Optional[float] = None
+    upper_bound: Optional[float] = None
+    chain_break_id: Optional[int] = None
+    triggered_at: datetime
+    resolved: str
+
+    model_config = {"from_attributes": True}
+
+
+class AlarmCreate(BaseModel):
+    shipment_id: int
+    alarm_type: AlarmType
+    description: Optional[str] = None
+    temperature: Optional[float] = None
+    lower_bound: Optional[float] = None
+    upper_bound: Optional[float] = None
+
+
+class ReviewRecordOut(BaseModel):
+    id: int
+    disposal_order_id: int
+    reviewer: str
+    review_result: str
+    review_comment: Optional[str] = None
+    reviewed_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ReviewRecordCreate(BaseModel):
+    reviewer: str
+    review_result: str
+    review_comment: Optional[str] = None
+
+
+class DisposalOrderOut(BaseModel):
+    id: int
+    alarm_id: int
+    shipment_id: int
+    order_no: str
+    status: DisposalStatus
+    assigned_role: Optional[DisposalRole] = None
+    assignee: Optional[str] = None
+    assigned_at: Optional[datetime] = None
+    recheck_temperature: Optional[float] = None
+    remedial_actions: Optional[str] = None
+    affects_priority_dispatch: Optional[str] = None
+    handled_at: Optional[datetime] = None
+    handler: Optional[str] = None
+    created_at: datetime
+    closed_at: Optional[datetime] = None
+    review_records: List[ReviewRecordOut] = []
+
+    model_config = {"from_attributes": True}
+
+
+class DisposalAssign(BaseModel):
+    assigned_role: DisposalRole
+    assignee: str
+
+
+class DisposalHandle(BaseModel):
+    recheck_temperature: Optional[float] = None
+    remedial_actions: str
+    affects_priority_dispatch: str
+    handler: str
+
+
+class ShipmentDetailOut(BaseModel):
+    shipment: ShipmentOut
+    alarms: List[AlarmOut]
+    disposal_orders: List[DisposalOrderOut]
+
+
+class AlarmStats(BaseModel):
+    avg_close_hours: float
+    total_closed: int
+    total_open: int
+
+
+class RepeatedAlarmItem(BaseModel):
+    shipment_id: int
+    batch_no: str
+    alarm_count: int
+    fruit_category_name: str
