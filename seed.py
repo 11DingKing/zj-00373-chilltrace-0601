@@ -69,9 +69,10 @@ shipments_data = [
         "origin": "马来西亚彭亨",
         "destination": "广西钦州港",
         "preservation_methods": "液氮锁鲜",
-        "status": ShipmentStatus.ARRIVED,
+        "status": ShipmentStatus.UNLOADING,
         "created_at": now - timedelta(hours=72),
         "arrived_at": now - timedelta(hours=6),
+        "unloading_started_at": now - timedelta(hours=5),
         "temps": [5.0, 5.3, 4.8, 5.1, 4.9, 5.5, 6.0, 9.2, 5.2, 5.0, 4.7, 5.8, 5.1, 4.5, 5.3],
         "temp_offset_hours": 4,
     },
@@ -82,11 +83,29 @@ shipments_data = [
         "origin": "泰国清迈",
         "destination": "云南磨憨口岸",
         "preservation_methods": "插电式冷藏箱+液氮备用",
-        "status": ShipmentStatus.ARRIVED,
+        "status": ShipmentStatus.WAITING_TRANSFER,
         "created_at": now - timedelta(hours=30),
-        "arrived_at": now - timedelta(hours=2),
+        "arrived_at": now - timedelta(hours=5),
+        "unloading_started_at": now - timedelta(hours=4, minutes=30),
+        "unloading_completed_at": now - timedelta(hours=2),
         "temps": [2.5, 3.0, 2.8, 3.2, 2.1, 2.9, 3.5, 3.1, 2.7],
         "temp_offset_hours": 3,
+    },
+    {
+        "batch_no": "CC-ID-LZG-20260618-006",
+        "transport_method": TransportMethod.REFRIGERATED_TRAIN,
+        "fruit_category": fruits[4],
+        "origin": "印尼雅加达",
+        "destination": "广西防城港",
+        "preservation_methods": "气调保鲜集装箱",
+        "status": ShipmentStatus.TRANSFERRING,
+        "created_at": now - timedelta(hours=60),
+        "arrived_at": now - timedelta(hours=10),
+        "unloading_started_at": now - timedelta(hours=9),
+        "unloading_completed_at": now - timedelta(hours=7),
+        "transfer_started_at": now - timedelta(hours=6),
+        "temps": [6.8, 7.2, 7.0, 6.5, 7.3, 6.9, 7.1, 6.7, 7.5, 7.0],
+        "temp_offset_hours": 5,
     },
     {
         "batch_no": "CC-VN-HL-20260616-005",
@@ -100,6 +119,7 @@ shipments_data = [
         "arrived_at": now - timedelta(hours=48),
         "unloading_started_at": now - timedelta(hours=47),
         "unloading_completed_at": now - timedelta(hours=44),
+        "transfer_started_at": now - timedelta(hours=43),
         "dispatch_completed_at": now - timedelta(hours=40),
         "temps": [6.5, 7.0, 6.8, 7.2, 6.3, 6.9, 7.5, 12.0, 7.1, 6.4, 7.0, 6.2, 7.3, 6.8],
         "temp_offset_hours": 8,
@@ -119,6 +139,7 @@ for sd in shipments_data:
         arrived_at=sd.get("arrived_at"),
         unloading_started_at=sd.get("unloading_started_at"),
         unloading_completed_at=sd.get("unloading_completed_at"),
+        transfer_started_at=sd.get("transfer_started_at"),
         dispatch_completed_at=sd.get("dispatch_completed_at"),
     )
     db.add(s)
@@ -209,10 +230,10 @@ alarm_seeds = [
         },
     },
     {
-        "batch": "CC-MY-SZ-20260617-003",
+        "batch": "CC-TH-LY-20260619-004",
         "type": AlarmType.UNLOADING_DELAY,
-        "desc": "卸车延误：用时135分钟，超过阈值120分钟",
-        "offset_hours": 6,
+        "desc": "卸车延误：用时150分钟，超过阈值120分钟",
+        "offset_hours": 2,
         "resolved": "处置中",
         "disposal": {
             "status": DisposalStatus.IN_PROGRESS,
@@ -308,7 +329,7 @@ db.close()
 
 print(f"✅ 种子数据已写入 {DB_PATH}")
 print("  - 5 个水果品类（榴莲/山竹/芒果/龙眼/火龙果）")
-print("  - 5 批冷链货：2 批在途、2 批已到港、1 批分拨完成")
+print("  - 6 批冷链货：2 批在途、1 批卸车中、1 批待转运、1 批转运中、1 批已分拨")
 print("  - 含温度采集与断链记录")
 print("  - 6 条报警记录：温度超标/设备断联/卸车延误")
 print("  - 6 张处置单：涵盖待分派/处置中/待复核/已闭环 各状态")

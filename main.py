@@ -21,6 +21,7 @@ from schemas import (
     DisposalOrderOut, DisposalAssign, DisposalHandle,
     ReviewRecordOut, ReviewRecordCreate,
     ShipmentDetailOut, AlarmStats, RepeatedAlarmItem,
+    StageStatsItem, StageStatsResponse,
 )
 
 DATABASE_URL = "sqlite:///./chilltrace.db"
@@ -60,6 +61,7 @@ def _shipment_to_out(s: ColdChainShipment) -> ShipmentOut:
         arrived_at=s.arrived_at,
         unloading_started_at=s.unloading_started_at,
         unloading_completed_at=s.unloading_completed_at,
+        transfer_started_at=s.transfer_started_at,
         dispatch_completed_at=s.dispatch_completed_at,
     )
 
@@ -222,7 +224,7 @@ def list_chain_breaks(shipment_id: int, db: Session = Depends(get_db)):
     return db.query(ChainBreak).filter(ChainBreak.shipment_id == shipment_id).order_by(ChainBreak.detected_at).all()
 
 
-# ── 状态流转：到港 → 卸车 → 分拨 ─────────────────────────
+# ── 状态流转：到仓 → 卸车 → 待转运 → 转运 → 分拨 ────────
 
 @app.post("/shipments/{shipment_id}/arrive", response_model=ShipmentOut)
 def mark_arrived(shipment_id: int, db: Session = Depends(get_db)):
@@ -230,7 +232,7 @@ def mark_arrived(shipment_id: int, db: Session = Depends(get_db)):
     if not s:
         raise HTTPException(404, "货批不存在")
     if s.status != ShipmentStatus.IN_TRANSIT:
-        raise HTTPException(400, f"当前状态为{s.status.value}，无法执行到港操作")
+        raise HTTPException(400, f"当前状态为{s.status.value}，无法执行到仓操作")
     s.status = ShipmentStatus.ARRIVED
     s.arrived_at = datetime.utcnow()
     db.commit()
@@ -259,6 +261,7 @@ def complete_unloading(shipment_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404, "货批不存在")
     if s.status != ShipmentStatus.UNLOADING:
         raise HTTPException(400, f"当前状态为{s.status.value}，无法完成卸车")
+    s.status = ShipmentStatus.WAITING_TRANSFER
     s.unloading_completed_at = datetime.utcnow()
 
     if s.unloading_started_at:
@@ -279,12 +282,26 @@ def complete_unloading(shipment_id: int, db: Session = Depends(get_db)):
     return _shipment_to_out(s)
 
 
+@app.post("/shipments/{shipment_id}/start-transfer", response_model=ShipmentOut)
+def start_transfer(shipment_id: int, db: Session = Depends(get_db)):
+    s = db.query(ColdChainShipment).filter(ColdChainShipment.id == shipment_id).first()
+    if not s:
+        raise HTTPException(404, "货批不存在")
+    if s.status != ShipmentStatus.WAITING_TRANSFER:
+        raise HTTPException(400, f"当前状态为{s.status.value}，无法开始转运")
+    s.status = ShipmentStatus.TRANSFERRING
+    s.transfer_started_at = datetime.utcnow()
+    db.commit()
+    db.refresh(s)
+    return _shipment_to_out(s)
+
+
 @app.post("/shipments/{shipment_id}/complete-dispatch", response_model=ShipmentOut)
 def complete_dispatch(shipment_id: int, db: Session = Depends(get_db)):
     s = db.query(ColdChainShipment).filter(ColdChainShipment.id == shipment_id).first()
     if not s:
         raise HTTPException(404, "货批不存在")
-    if s.status != ShipmentStatus.UNLOADING:
+    if s.status != ShipmentStatus.TRANSFERRING:
         raise HTTPException(400, f"当前状态为{s.status.value}，无法完成分拨")
     s.status = ShipmentStatus.DISPATCH_COMPLETE
     s.dispatch_completed_at = datetime.utcnow()
@@ -306,16 +323,34 @@ def get_metrics(shipment_id: int, db: Session = Depends(get_db)):
 
     compliance_rate = ((total_readings - break_count) / total_readings * 100) if total_readings > 0 else 100.0
 
-    dispatch_duration = None
+    unloading_duration = None
+    if s.unloading_started_at and s.unloading_completed_at:
+        delta = s.unloading_completed_at - s.unloading_started_at
+        unloading_duration = round(delta.total_seconds() / 60, 1)
+
+    waiting_transfer_duration = None
+    if s.unloading_completed_at and s.transfer_started_at:
+        delta = s.transfer_started_at - s.unloading_completed_at
+        waiting_transfer_duration = round(delta.total_seconds() / 60, 1)
+
+    transfer_duration = None
+    if s.transfer_started_at and s.dispatch_completed_at:
+        delta = s.dispatch_completed_at - s.transfer_started_at
+        transfer_duration = round(delta.total_seconds() / 60, 1)
+
+    total_operation_duration = None
     if s.arrived_at and s.dispatch_completed_at:
         delta = s.dispatch_completed_at - s.arrived_at
-        dispatch_duration = round(delta.total_seconds() / 60, 1)
+        total_operation_duration = round(delta.total_seconds() / 60, 1)
 
     return ShipmentMetrics(
         batch_no=s.batch_no,
         temperature_compliance_rate=round(compliance_rate, 1),
         chain_break_count=break_count,
-        dispatch_duration_minutes=dispatch_duration,
+        unloading_duration_minutes=unloading_duration,
+        waiting_transfer_duration_minutes=waiting_transfer_duration,
+        transfer_duration_minutes=transfer_duration,
+        total_operation_duration_minutes=total_operation_duration,
     )
 
 
@@ -325,7 +360,7 @@ def get_metrics(shipment_id: int, db: Session = Depends(get_db)):
 def dashboard(db: Session = Depends(get_db)):
     shipments = (
         db.query(ColdChainShipment)
-        .filter(ColdChainShipment.status.in_([ShipmentStatus.IN_TRANSIT, ShipmentStatus.ARRIVED]))
+        .filter(ColdChainShipment.status != ShipmentStatus.DISPATCH_COMPLETE)
         .order_by(ColdChainShipment.created_at.desc())
         .all()
     )
@@ -582,6 +617,54 @@ def get_repeated_alarms(limit: int = Query(10, ge=1, le=50), db: Session = Depen
                 fruit_category_name=s.fruit_category.name if s.fruit_category else "",
             ))
     return items
+
+
+@app.get("/stats/stage-durations", response_model=StageStatsResponse)
+def get_stage_duration_stats(db: Session = Depends(get_db)):
+    UNLOADING_THRESHOLD = 120
+    TRANSFER_THRESHOLD = 180
+    TOTAL_THRESHOLD = 480
+
+    shipments = db.query(ColdChainShipment).all()
+
+    unloading_durations = []
+    waiting_durations = []
+    transfer_durations = []
+    total_durations = []
+
+    for s in shipments:
+        if s.unloading_started_at and s.unloading_completed_at:
+            dur = (s.unloading_completed_at - s.unloading_started_at).total_seconds() / 60
+            unloading_durations.append(dur)
+        if s.unloading_completed_at and s.transfer_started_at:
+            dur = (s.transfer_started_at - s.unloading_completed_at).total_seconds() / 60
+            waiting_durations.append(dur)
+        if s.transfer_started_at and s.dispatch_completed_at:
+            dur = (s.dispatch_completed_at - s.transfer_started_at).total_seconds() / 60
+            transfer_durations.append(dur)
+        if s.arrived_at and s.dispatch_completed_at:
+            dur = (s.dispatch_completed_at - s.arrived_at).total_seconds() / 60
+            total_durations.append(dur)
+
+    def _calc(durations, threshold, name):
+        count = len(durations)
+        avg = round(sum(durations) / count, 1) if count > 0 else None
+        on_time = sum(1 for d in durations if d <= threshold)
+        rate = round(on_time / count * 100, 1) if count > 0 else None
+        return StageStatsItem(
+            stage_name=name,
+            completed_count=count,
+            avg_duration_minutes=avg,
+            on_time_count=on_time,
+            on_time_rate=rate,
+        )
+
+    return StageStatsResponse(
+        unloading=_calc(unloading_durations, UNLOADING_THRESHOLD, "卸车"),
+        waiting_transfer=_calc(waiting_durations, 9999, "待转运"),
+        transfer=_calc(transfer_durations, TRANSFER_THRESHOLD, "转运"),
+        total_operation=_calc(total_durations, TOTAL_THRESHOLD, "总作业"),
+    )
 
 
 # ── 前端页面 ──────────────────────────────────────────────

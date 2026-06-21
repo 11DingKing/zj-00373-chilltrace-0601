@@ -111,6 +111,9 @@
       .stat-card.green .value {
         color: #38a169;
       }
+      .stat-card.purple .value {
+        color: #805ad5;
+      }
 
       .section-title {
         font-size: 16px;
@@ -495,6 +498,55 @@
         text-decoration: underline;
       }
 
+      .stage-timeline {
+        display: flex;
+        align-items: stretch;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .stage-item {
+        flex: 1;
+        position: relative;
+        text-align: center;
+        padding: 16px 8px;
+        background: #f7fafc;
+        border-radius: 8px;
+        border: 2px solid #e2e8f0;
+        transition: all 0.2s;
+      }
+      .stage-item.active {
+        background: #ebf8ff;
+        border-color: #2b6cb0;
+      }
+      .stage-item.completed {
+        background: #f0fff4;
+        border-color: #38a169;
+      }
+      .stage-item .stage-icon {
+        font-size: 24px;
+        margin-bottom: 8px;
+      }
+      .stage-item .stage-name {
+        font-size: 14px;
+        font-weight: 600;
+        color: #2d3748;
+        margin-bottom: 6px;
+      }
+      .stage-item .stage-time {
+        font-size: 11px;
+        color: #718096;
+        line-height: 1.5;
+      }
+      .stage-item .stage-duration {
+        font-size: 11px;
+        color: #2b6cb0;
+        margin-top: 6px;
+        font-weight: 500;
+      }
+      .stage-item.completed .stage-duration {
+        color: #38a169;
+      }
+
       .filters {
         display: flex;
         gap: 10px;
@@ -657,11 +709,22 @@
             ← 返回货批列表
           </div>
           <div class="card">
-            <div class="card-header"><h3 id="detail-title">货批详情</h3></div>
+            <div class="card-header">
+              <h3 id="detail-title">货批详情</h3>
+              <div id="detail-actions"></div>
+            </div>
             <div class="card-body">
               <div class="detail-grid" id="detail-basic"></div>
             </div>
           </div>
+
+          <div class="card">
+            <div class="card-header"><h3>📦 作业阶段时间轴</h3></div>
+            <div class="card-body">
+              <div class="stage-timeline" id="detail-stages"></div>
+            </div>
+          </div>
+
           <div
             style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px"
           >
@@ -695,7 +758,25 @@
 
       <!-- 统计分析 -->
       <div class="page" id="page-stats">
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px">
+        <div class="card">
+          <div class="card-header"><h3>⏱ 作业阶段达标率</h3></div>
+          <div class="card-body">
+            <div
+              class="stat-cards"
+              style="grid-template-columns: repeat(4, 1fr); margin: 0"
+              id="stage-stats"
+            ></div>
+          </div>
+        </div>
+
+        <div
+          style="
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-top: 20px;
+          "
+        >
           <div class="card">
             <div class="card-header"><h3>⏱ 异常平均关闭时长</h3></div>
             <div class="card-body">
@@ -729,7 +810,7 @@
           </div>
         </div>
 
-        <div class="card">
+        <div class="card" style="margin-top: 20px">
           <div class="card-header"><h3>📊 全部异常处置清单</h3></div>
           <div class="card-body">
             <table>
@@ -901,6 +982,12 @@
           处置中: "badge-orange",
           待复核: "badge-blue",
           已闭环: "badge-green",
+          在途: "badge-gray",
+          到仓: "badge-blue",
+          卸车中: "badge-orange",
+          待转运: "badge-purple",
+          转运中: "badge-blue",
+          已分拨: "badge-green",
         };
         return `<span class="badge ${map[s] || "badge-gray"}">${s}</span>`;
       }
@@ -1079,11 +1166,65 @@
       <td>${s.transport_method}</td>
       <td>${statusBadge(s.status)}</td>
       <td><span class="badge badge-red">${s.chain_break_count || 0} 次</span></td>
-      <td><button class="btn btn-primary btn-sm" onclick="openShipmentDetail(${s.id})">追溯详情</button></td>
+      <td>
+        <button class="btn btn-primary btn-sm" onclick="openShipmentDetail(${s.id})">详情</button>
+        ${shipmentActions(s)}
+      </td>
     </tr>
   `,
           )
           .join("");
+      }
+
+      function shipmentActions(s) {
+        let btns = "";
+        if (s.status === "在途")
+          btns += `<button class="btn btn-primary btn-sm" onclick="doAction(${s.id}, 'arrive')">到仓</button> `;
+        if (s.status === "到仓")
+          btns += `<button class="btn btn-warning btn-sm" onclick="doAction(${s.id}, 'start-unloading')">开始卸车</button> `;
+        if (s.status === "卸车中")
+          btns += `<button class="btn btn-success btn-sm" onclick="doAction(${s.id}, 'complete-unloading')">完成卸车</button> `;
+        if (s.status === "待转运")
+          btns += `<button class="btn btn-primary btn-sm" onclick="doAction(${s.id}, 'start-transfer')">开始转运</button> `;
+        if (s.status === "转运中")
+          btns += `<button class="btn btn-success btn-sm" onclick="doAction(${s.id}, 'complete-dispatch')">完成分拨</button> `;
+        return btns;
+      }
+
+      async function doAction(id, action) {
+        const confirmMap = {
+          arrive: "确认货批已到仓？",
+          "start-unloading": "确认开始卸车？",
+          "complete-unloading": "确认卸车完成？",
+          "start-transfer": "确认开始转运？",
+          "complete-dispatch": "确认分拨完成？",
+        };
+        if (!confirm(confirmMap[action] || "确认执行该操作？")) return;
+        try {
+          const r = await api(`/shipments/${id}/${action}`, "POST");
+          if (r.detail) {
+            alert(r.detail);
+            return;
+          }
+          refreshCurrentShipmentView(id);
+        } catch (e) {
+          alert("操作失败：" + e.message);
+        }
+      }
+
+      function refreshCurrentShipmentView(id) {
+        const activePage =
+          document.querySelector(".nav button.active").dataset.page;
+        if (activePage === "shipments") {
+          const detailView = document.getElementById("shipment-detail-view");
+          if (detailView.style.display === "block") {
+            openShipmentDetail(id);
+          } else {
+            loadShipments();
+          }
+        } else {
+          loadDashboard();
+        }
       }
 
       async function openShipmentDetail(id) {
@@ -1102,9 +1243,13 @@
         document.getElementById("shipment-list-view").style.display = "none";
         document.getElementById("shipment-detail-view").style.display = "block";
 
-        document.getElementById("detail-title").textContent =
-          `货批详情 - ${data.shipment.batch_no}`;
         const s = data.shipment;
+        document.getElementById("detail-title").textContent =
+          `货批详情 - ${s.batch_no}`;
+
+        document.getElementById("detail-actions").innerHTML =
+          shipmentActionsDetail(s);
+
         document.getElementById("detail-basic").innerHTML = `
     <div class="detail-item"><div class="lbl">批次号</div><div class="val">${s.batch_no}</div></div>
     <div class="detail-item"><div class="lbl">水果品类</div><div class="val">${s.fruit_category_name}</div></div>
@@ -1115,6 +1260,8 @@
     <div class="detail-item"><div class="lbl">保鲜方式</div><div class="val">${s.preservation_methods}</div></div>
     <div class="detail-item"><div class="lbl">创建时间</div><div class="val">${fmt(s.created_at)}</div></div>
   `;
+
+        renderStageTimeline(s);
 
         const alarms = data.alarms;
         document.getElementById("detail-alarms").innerHTML = alarms.length
@@ -1175,6 +1322,129 @@
           : '<div class="empty">暂无复核记录</div>';
       }
 
+      function shipmentActionsDetail(s) {
+        let btns = "";
+        if (s.status === "在途")
+          btns += `<button class="btn btn-primary btn-sm" onclick="doAction(${s.id}, 'arrive')">确认到仓</button> `;
+        if (s.status === "到仓")
+          btns += `<button class="btn btn-warning btn-sm" onclick="doAction(${s.id}, 'start-unloading')">开始卸车</button> `;
+        if (s.status === "卸车中")
+          btns += `<button class="btn btn-success btn-sm" onclick="doAction(${s.id}, 'complete-unloading')">完成卸车</button> `;
+        if (s.status === "待转运")
+          btns += `<button class="btn btn-primary btn-sm" onclick="doAction(${s.id}, 'start-transfer')">开始转运</button> `;
+        if (s.status === "转运中")
+          btns += `<button class="btn btn-success btn-sm" onclick="doAction(${s.id}, 'complete-dispatch')">完成分拨</button> `;
+        return btns;
+      }
+
+      function renderStageTimeline(s) {
+        const stages = [
+          { key: "arrived", name: "到仓", icon: "🚚", time: s.arrived_at },
+          {
+            key: "unloading",
+            name: "卸车中",
+            icon: "📦",
+            time: s.unloading_started_at,
+            endTime: s.unloading_completed_at,
+          },
+          {
+            key: "waiting",
+            name: "待转运",
+            icon: "⏳",
+            time: s.unloading_completed_at,
+            endTime: s.transfer_started_at,
+          },
+          {
+            key: "transferring",
+            name: "转运中",
+            icon: "🚛",
+            time: s.transfer_started_at,
+            endTime: s.dispatch_completed_at,
+          },
+          {
+            key: "dispatched",
+            name: "已分拨",
+            icon: "✅",
+            time: s.dispatch_completed_at,
+          },
+        ];
+
+        const statusOrder = [
+          "在途",
+          "到仓",
+          "卸车中",
+          "待转运",
+          "转运中",
+          "已分拨",
+        ];
+        const currentIdx = statusOrder.indexOf(s.status);
+
+        const html = stages
+          .map((stage, i) => {
+            let stateClass = "";
+            const stageStatuses = [
+              "到仓",
+              "卸车中",
+              "待转运",
+              "转运中",
+              "已分拨",
+            ];
+            const stageIdx = stageStatuses.indexOf(stage.name);
+
+            const completedStages = [];
+            if (s.arrived_at) completedStages.push("到仓");
+            if (s.unloading_completed_at) completedStages.push("卸车中");
+            if (s.transfer_started_at) completedStages.push("待转运");
+            if (s.dispatch_completed_at) completedStages.push("转运中");
+            if (s.dispatch_completed_at) completedStages.push("已分拨");
+
+            const isCompleted =
+              completedStages.includes(stage.name) &&
+              (stage.name !== "卸车中" || s.unloading_completed_at) &&
+              (stage.name !== "待转运" || s.transfer_started_at) &&
+              (stage.name !== "转运中" || s.dispatch_completed_at);
+            const isActive = s.status === stage.name;
+
+            if (isCompleted) stateClass = "completed";
+            else if (isActive) stateClass = "active";
+
+            let timeHtml = "";
+            if (stage.time) {
+              timeHtml = `<div class="stage-time">开始: ${fmt(stage.time)}</div>`;
+              if (stage.endTime) {
+                timeHtml += `<div class="stage-time">完成: ${fmt(stage.endTime)}</div>`;
+              }
+            } else {
+              timeHtml = `<div class="stage-time">--</div>`;
+            }
+
+            let durationHtml = "";
+            if (stage.time && stage.endTime) {
+              const mins = Math.round(
+                (new Date(stage.endTime) - new Date(stage.time)) / 60000,
+              );
+              durationHtml = `<div class="stage-duration">用时 ${mins} 分钟</div>`;
+            } else if (stage.time && isActive) {
+              const mins = Math.round(
+                (Date.now() - new Date(stage.time)) / 60000,
+              );
+              durationHtml = `<div class="stage-duration">进行中 ${mins} 分钟</div>`;
+            }
+
+            return `
+            <div class="stage-item ${stateClass}">
+              <div class="stage-icon">${stage.icon}</div>
+              <div class="stage-name">${stage.name}</div>
+              ${timeHtml}
+              ${durationHtml}
+            </div>
+          `;
+          })
+          .join("");
+
+        document.getElementById("detail-stages").innerHTML = html;
+      }
+
       function showShipmentList() {
         document.getElementById("shipment-list-view").style.display = "block";
         document.getElementById("shipment-detail-view").style.display = "none";
@@ -1189,6 +1459,9 @@
           stats.total_closed;
         document.getElementById("stat-total-open").textContent =
           stats.total_open;
+
+        const stageStats = await api("/stats/stage-durations");
+        renderStageStats(stageStats);
 
         const rank = await api("/stats/repeated-alarms?limit=10");
         const ul = document.getElementById("stats-rank");
@@ -1253,6 +1526,61 @@
               );
           });
         }
+      }
+
+      function renderStageStats(stats) {
+        const stages = [
+          {
+            key: "unloading",
+            label: "卸车达标率",
+            color: "orange",
+            threshold: "120分钟",
+          },
+          {
+            key: "waiting_transfer",
+            label: "待转运批次",
+            color: "purple",
+            threshold: "-",
+          },
+          {
+            key: "transfer",
+            label: "转运达标率",
+            color: "blue",
+            threshold: "180分钟",
+          },
+          {
+            key: "total_operation",
+            label: "总作业达标率",
+            color: "green",
+            threshold: "480分钟",
+          },
+        ];
+
+        const html = stages
+          .map((s) => {
+            const data = stats[s.key];
+            const rate =
+              data.on_time_rate != null ? data.on_time_rate + "%" : "-";
+            const avg =
+              data.avg_duration_minutes != null
+                ? data.avg_duration_minutes + " 分钟"
+                : "-";
+            return `
+            <div class="stat-card ${s.color}">
+              <div class="label">${s.label}</div>
+              <div class="value">${rate}</div>
+              <div style="font-size:12px; color:#718096; margin-top:4px;">
+                完成 ${data.completed_count} 批 · 平均 ${avg}
+              </div>
+              <div style="font-size:11px; color:#a0aec0; margin-top:2px;">
+                阈值: ${s.threshold}
+              </div>
+            </div>
+          `;
+          })
+          .join("");
+
+        document.getElementById("stage-stats").innerHTML = html;
       }
 
       // 弹窗操作

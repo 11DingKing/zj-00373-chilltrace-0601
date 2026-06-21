@@ -66,6 +66,7 @@ class ShipmentOut(BaseModel):
     arrived_at: Optional[datetime] = None
     unloading_started_at: Optional[datetime] = None
     unloading_completed_at: Optional[datetime] = None
+    transfer_started_at: Optional[datetime] = None
     dispatch_completed_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
@@ -75,7 +76,10 @@ class ShipmentMetrics(BaseModel):
     batch_no: str
     temperature_compliance_rate: float
     chain_break_count: int
-    dispatch_duration_minutes: Optional[float] = None
+    unloading_duration_minutes: Optional[float] = None
+    waiting_transfer_duration_minutes: Optional[float] = None
+    transfer_duration_minutes: Optional[float] = None
+    total_operation_duration_minutes: Optional[float] = None
 
 
 class DashboardItem(BaseModel):
@@ -184,3 +188,18 @@ class RepeatedAlarmItem(BaseModel):
     batch_no: str
     alarm_count: int
     fruit_category_name: str
+
+
+class StageStatsItem(BaseModel):
+    stage_name: str
+    completed_count: int
+    avg_duration_minutes: Optional[float] = None
+    on_time_count: int = 0
+    on_time_rate: Optional[float] = None
+
+
+class StageStatsResponse(BaseModel):
+    unloading: StageStatsItem
+    waiting_transfer: StageStatsItem
+    transfer: StageStatsItem
+    total_operation: StageStatsItem

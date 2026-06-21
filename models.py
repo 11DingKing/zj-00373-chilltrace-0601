@@ -13,9 +13,11 @@ class TransportMethod(str, enum.Enum):
 
 class ShipmentStatus(str, enum.Enum):
     IN_TRANSIT = "在途"
-    ARRIVED = "已到港"
+    ARRIVED = "到仓"
     UNLOADING = "卸车中"
-    DISPATCH_COMPLETE = "分拨完成"
+    WAITING_TRANSFER = "待转运"
+    TRANSFERRING = "转运中"
+    DISPATCH_COMPLETE = "已分拨"
 
 
 class AlarmType(str, enum.Enum):
@@ -62,6 +64,7 @@ class ColdChainShipment(Base):
     arrived_at = Column(DateTime, nullable=True)
     unloading_started_at = Column(DateTime, nullable=True)
     unloading_completed_at = Column(DateTime, nullable=True)
+    transfer_started_at = Column(DateTime, nullable=True)
     dispatch_completed_at = Column(DateTime, nullable=True)
 
     fruit_category = relationship("FruitCategory", back_populates="shipments")
