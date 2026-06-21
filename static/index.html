@@ -571,6 +571,260 @@
         font-size: 13px;
         cursor: pointer;
       }
+
+      .timeline-item.disconnection::before {
+        background: #805ad5;
+        box-shadow: 0 0 0 2px #e9d8fd;
+      }
+      .timeline-item.temperature::before {
+        background: #38a169;
+        box-shadow: 0 0 0 2px #c6f6d5;
+      }
+      .timeline-item.temperature-exceed::before {
+        background: #e53e3e;
+        box-shadow: 0 0 0 2px #fed7d7;
+      }
+      .timeline-item.info::before {
+        background: #3182ce;
+        box-shadow: 0 0 0 2px #bee3f8;
+      }
+      .timeline-item.success::before {
+        background: #38a169;
+        box-shadow: 0 0 0 2px #c6f6d5;
+      }
+      .timeline-item.warning::before {
+        background: #dd6b20;
+        box-shadow: 0 0 0 2px #feebc8;
+      }
+      .timeline-item.error::before {
+        background: #e53e3e;
+        box-shadow: 0 0 0 2px #fed7d7;
+      }
+      .timeline-item.stage::before {
+        background: #2b6cb0;
+        box-shadow: 0 0 0 2px #bee3f8;
+      }
+
+      .timeline-event-meta {
+        margin-top: 8px;
+        font-size: 12px;
+        color: #718096;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      .timeline-event-meta span {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+      }
+      .meta-badge {
+        padding: 2px 8px;
+        border-radius: 12px;
+        font-size: 11px;
+        font-weight: 500;
+      }
+      .meta-badge.compliant {
+        background: #c6f6d5;
+        color: #276749;
+      }
+      .meta-badge.non-compliant {
+        background: #fed7d7;
+        color: #c53030;
+      }
+      .meta-badge.penalty {
+        background: #fbd38d;
+        color: #744210;
+      }
+      .meta-badge.disconnection {
+        background: #e9d8fd;
+        color: #553c9a;
+      }
+
+      .rating-card {
+        background: white;
+        border-radius: 10px;
+        padding: 20px;
+        margin-bottom: 20px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+      }
+      .rating-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 16px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid #e2e8f0;
+      }
+      .rating-level {
+        font-size: 24px;
+        font-weight: 700;
+        padding: 8px 20px;
+        border-radius: 8px;
+      }
+      .rating-level.excellent {
+        background: #c6f6d5;
+        color: #276749;
+      }
+      .rating-level.good {
+        background: #bee3f8;
+        color: #2b6cb0;
+      }
+      .rating-level.pass {
+        background: #feebc8;
+        color: #c05621;
+      }
+      .rating-level.fail {
+        background: #fed7d7;
+        color: #c53030;
+      }
+      .rating-level.no-data {
+        background: #e2e8f0;
+        color: #4a5568;
+      }
+
+      .rating-breakdown {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      .rating-breakdown-item {
+        background: #f7fafc;
+        padding: 12px;
+        border-radius: 8px;
+        border-left: 4px solid #e2e8f0;
+      }
+      .rating-breakdown-item.compliant {
+        border-left-color: #38a169;
+      }
+      .rating-breakdown-item.break {
+        border-left-color: #e53e3e;
+      }
+      .rating-breakdown-item.disconnection {
+        border-left-color: #805ad5;
+      }
+      .rating-breakdown-item.penalty {
+        border-left-color: #dd6b20;
+      }
+      .rating-breakdown-item .lbl {
+        font-size: 12px;
+        color: #718096;
+        margin-bottom: 4px;
+      }
+      .rating-breakdown-item .val {
+        font-size: 18px;
+        font-weight: 600;
+        color: #2d3748;
+      }
+      .rating-breakdown-item .sub {
+        font-size: 11px;
+        color: #a0aec0;
+        margin-top: 2px;
+      }
+
+      .rating-formula {
+        background: #f7fafc;
+        padding: 16px;
+        border-radius: 8px;
+        border: 1px dashed #cbd5e0;
+      }
+      .rating-formula-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: #4a5568;
+        margin-bottom: 8px;
+      }
+      .rating-formula-content {
+        font-family: monospace;
+        font-size: 13px;
+        color: #2d3748;
+        line-height: 1.8;
+      }
+      .rating-formula-content .highlight-green {
+        color: #38a169;
+        font-weight: 600;
+      }
+      .rating-formula-content .highlight-red {
+        color: #e53e3e;
+        font-weight: 600;
+      }
+      .rating-formula-content .highlight-orange {
+        color: #dd6b20;
+        font-weight: 600;
+      }
+      .rating-formula-content .highlight-purple {
+        color: #805ad5;
+        font-weight: 600;
+      }
+
+      .timeline-disconnection-gap {
+        background: repeating-linear-gradient(
+          45deg,
+          #faf5ff,
+          #faf5ff 10px,
+          #f3e8ff 10px,
+          #f3e8ff 20px
+        );
+        border-left: 3px solid #805ad5;
+        padding: 12px;
+        margin: 8px 0;
+        border-radius: 4px;
+      }
+      .timeline-disconnection-gap .gap-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: #553c9a;
+        margin-bottom: 4px;
+      }
+      .timeline-disconnection-gap .gap-desc {
+        font-size: 12px;
+        color: #6b46c1;
+      }
+
+      .full-timeline-container {
+        max-height: 600px;
+        overflow-y: auto;
+        padding-right: 8px;
+      }
+      .full-timeline-container::-webkit-scrollbar {
+        width: 6px;
+      }
+      .full-timeline-container::-webkit-scrollbar-track {
+        background: #f7fafc;
+        border-radius: 3px;
+      }
+      .full-timeline-container::-webkit-scrollbar-thumb {
+        background: #cbd5e0;
+        border-radius: 3px;
+      }
+
+      .compact-stat-row {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+        gap: 10px;
+        margin-top: 12px;
+      }
+      .compact-stat-item {
+        text-align: center;
+        padding: 8px;
+        background: #f7fafc;
+        border-radius: 6px;
+      }
+      .compact-stat-item .val {
+        font-size: 16px;
+        font-weight: 700;
+        color: #2d3748;
+      }
+      .compact-stat-item .lbl {
+        font-size: 11px;
+        color: #718096;
+        margin-top: 2px;
+      }
+
+      .disconnection-stat-card {
+        border-left: 4px solid #805ad5;
+      }
     </style>
   </head>
   <body>
@@ -725,6 +979,24 @@
             </div>
           </div>
 
+          <div class="rating-card" id="detail-rating-card"></div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3 style="color: #2b6cb0">
+                📊 完整时间线（含温度采样、断联空窗、评级依据）
+              </h3>
+              <span style="font-size: 12px; color: #718096"
+                >紫色斜线标记断联空窗期 · 每条记录都影响最终评级</span
+              >
+            </div>
+            <div class="card-body">
+              <div class="full-timeline-container">
+                <div class="timeline" id="detail-full-timeline"></div>
+              </div>
+            </div>
+          </div>
+
           <div
             style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px"
           >
@@ -758,6 +1030,19 @@
 
       <!-- 统计分析 -->
       <div class="page" id="page-stats">
+        <div class="card disconnection-stat-card">
+          <div class="card-header">
+            <h3 style="color: #805ad5">📡 设备断联统计</h3>
+          </div>
+          <div class="card-body">
+            <div
+              class="stat-cards"
+              style="grid-template-columns: repeat(5, 1fr); margin: 0"
+              id="disconnection-stats"
+            ></div>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-header"><h3>⏱ 作业阶段达标率</h3></div>
           <div class="card-body">
@@ -1227,6 +1512,197 @@
         }
       }
 
+      function getRatingLevelClass(level) {
+        const map = {
+          优秀: "excellent",
+          良好: "good",
+          合格: "pass",
+          不合格: "fail",
+          无数据: "no-data",
+        };
+        return map[level] || "no-data";
+      }
+
+      function renderRatingCard(metrics) {
+        const rb = metrics.rating_breakdown;
+        const levelClass = getRatingLevelClass(rb.rating_level);
+
+        const html = `
+          <div class="rating-header">
+            <div>
+              <div style="font-size:13px;color:#718096;margin-bottom:4px;">温控评级</div>
+              <div style="font-size:28px;font-weight:700;color:#2d3748;">
+                ${rb.final_compliant_rate}%
+                <span style="font-size:14px;color:#718096;font-weight:400;">达标率</span>
+              </div>
+            </div>
+            <div class="rating-level ${levelClass}">${rb.rating_level}</div>
+          </div>
+
+          <div class="rating-breakdown">
+            <div class="rating-breakdown-item compliant">
+              <div class="lbl">✅ 有效采样</div>
+              <div class="val">${metrics.effective_sampling_count} 次</div>
+              <div class="sub">${rb.effective_sampling_minutes} 分钟</div>
+            </div>
+            <div class="rating-breakdown-item compliant">
+              <div class="lbl">✅ 温度达标</div>
+              <div class="val">${metrics.compliant_sampling_count} 次</div>
+              <div class="sub">${rb.compliant_sampling_minutes} 分钟</div>
+            </div>
+            <div class="rating-breakdown-item break">
+              <div class="lbl">⚠️ 温度超标</div>
+              <div class="val">${metrics.temperature_break_count} 次</div>
+              <div class="sub">${rb.temperature_break_minutes} 分钟</div>
+            </div>
+            <div class="rating-breakdown-item disconnection">
+              <div class="lbl">📡 设备断联</div>
+              <div class="val">${metrics.disconnection_count} 次</div>
+              <div class="sub">${rb.disconnection_total_minutes} 分钟</div>
+            </div>
+            <div class="rating-breakdown-item penalty">
+              <div class="lbl">⚡ 断联惩罚</div>
+              <div class="val">${rb.disconnection_penalty_minutes} 分钟</div>
+              <div class="sub">系数 ×1.5</div>
+            </div>
+            <div class="rating-breakdown-item">
+              <div class="lbl">📊 惩罚前达标率</div>
+              <div class="val">${rb.compliant_rate_before_penalty}%</div>
+              <div class="sub">不含断联惩罚</div>
+            </div>
+          </div>
+
+          <div class="rating-formula">
+            <div class="rating-formula-title">📐 达标率计算公式</div>
+            <div class="rating-formula-content">
+              最终达标率 = <span class="highlight-green">达标分钟</span> / (<span class="highlight-green">采样分钟</span> + <span class="highlight-orange">惩罚分钟</span>)<br/>
+              &nbsp;&nbsp;= <span class="highlight-green">${rb.compliant_sampling_minutes}</span> / (<span class="highlight-green">${rb.effective_sampling_minutes}</span> + <span class="highlight-orange">${rb.disconnection_penalty_minutes}</span>)<br/>
+              &nbsp;&nbsp;= <strong>${rb.final_compliant_rate}%</strong><br/><br/>
+              <span style="color:#718096;">${rb.rating_explanation}</span>
+            </div>
+          </div>
+        `;
+        document.getElementById("detail-rating-card").innerHTML = html;
+      }
+
+      function getTimelineItemClass(eventType, severity) {
+        const typeMap = {
+          temperature_reading: "temperature",
+          temperature_exceed: "temperature-exceed",
+          disconnection_start: "disconnection error",
+          disconnection_end: "disconnection success",
+          alarm_triggered: "error",
+          disposal_created: "warning",
+          disposal_assigned: "info",
+          disposal_handled: "info",
+          disposal_reviewed: "success",
+          stage_change: "stage",
+        };
+        return typeMap[eventType] || severity || "info";
+      }
+
+      function renderFullTimeline(events) {
+        if (!events || events.length === 0) {
+          document.getElementById("detail-full-timeline").innerHTML =
+            '<div class="empty">暂无时间线数据</div>';
+          return;
+        }
+
+        const html = events
+          .map((e) => {
+            const itemClass = getTimelineItemClass(e.event_type, e.severity);
+
+            let metaHtml = "";
+            const metaParts = [];
+
+            if (e.is_compliant === true) {
+              metaParts.push(
+                '<span class="meta-badge compliant">✓ 温度达标</span>',
+              );
+            } else if (e.is_compliant === false) {
+              metaParts.push(
+                '<span class="meta-badge non-compliant">✗ 温度超标</span>',
+              );
+            }
+
+            if (e.temperature != null) {
+              metaParts.push(`<span>🌡️ ${e.temperature}℃</span>`);
+            }
+            if (e.lower_bound != null && e.upper_bound != null) {
+              metaParts.push(
+                `<span>📏 ${e.lower_bound}~${e.upper_bound}℃</span>`,
+              );
+            }
+            if (e.duration_minutes != null) {
+              metaParts.push(`<span>⏱️ ${e.duration_minutes} 分钟</span>`);
+            }
+            if (e.penalty_minutes != null) {
+              metaParts.push(
+                `<span class="meta-badge penalty">⚡ 惩罚 ${e.penalty_minutes} 分钟</span>`,
+              );
+            }
+
+            if (metaParts.length > 0) {
+              metaHtml = `<div class="timeline-event-meta">${metaParts.join("")}</div>`;
+            }
+
+            const iconMap = {
+              temperature_reading: "🌡️",
+              temperature_exceed: "🔥",
+              disconnection_start: "📡⚠️",
+              disconnection_end: "📡✅",
+              alarm_triggered: "🚨",
+              disposal_created: "📋",
+              disposal_assigned: "👤",
+              disposal_handled: "✏️",
+              disposal_reviewed: "✅",
+              stage_change: "🔄",
+            };
+            const icon = iconMap[e.event_type] || "📌";
+
+            return `
+            <div class="timeline-item ${itemClass}">
+              <div class="timeline-time">${fmt(e.timestamp)}</div>
+              <div class="timeline-title">${icon} ${e.title}</div>
+              ${e.description ? `<div class="timeline-desc">${e.description}</div>` : ""}
+              ${metaHtml}
+            </div>
+          `;
+          })
+          .join("");
+
+        document.getElementById("detail-full-timeline").innerHTML = html;
+      }
+
+      function renderDisconnectionStats(discStats) {
+        const html = `
+          <div class="stat-card purple">
+            <div class="label">断联总次数</div>
+            <div class="value">${discStats.total_disconnection_count}<span class="unit">次</span></div>
+          </div>
+          <div class="stat-card orange">
+            <div class="label">断联总时长</div>
+            <div class="value">${discStats.total_disconnection_minutes}<span class="unit">分钟</span></div>
+          </div>
+          <div class="stat-card red">
+            <div class="label">惩罚总时长</div>
+            <div class="value">${discStats.total_penalty_minutes}<span class="unit">分钟</span></div>
+          </div>
+          <div class="stat-card blue">
+            <div class="label">平均断联时长</div>
+            <div class="value">${discStats.avg_disconnection_minutes}<span class="unit">分钟</span></div>
+          </div>
+          <div class="stat-card">
+            <div class="label">对整体达标率影响</div>
+            <div class="value">-${discStats.impact_on_overall_compliance}<span class="unit">%</span></div>
+            <div style="font-size:11px;color:#a0aec0;margin-top:4px;">
+              涉及 ${discStats.shipments_with_disconnection} 个货批
+            </div>
+          </div>
+        `;
+        document.getElementById("disconnection-stats").innerHTML = html;
+      }
+
       async function openShipmentDetail(id) {
         document
           .querySelectorAll(".nav button")
@@ -1239,7 +1715,7 @@
           .forEach((p) => p.classList.remove("active"));
         document.getElementById("page-shipments").classList.add("active");
 
-        const data = await api(`/shipments/${id}/detail`);
+        const data = await api(`/shipments/${id}/detail/v2`);
         document.getElementById("shipment-list-view").style.display = "none";
         document.getElementById("shipment-detail-view").style.display = "block";
 
@@ -1262,6 +1738,9 @@
   `;
 
         renderStageTimeline(s);
+
+        renderRatingCard(data.metrics);
+        renderFullTimeline(data.timeline);
 
         const alarms = data.alarms;
         document.getElementById("detail-alarms").innerHTML = alarms.length
@@ -1452,6 +1931,9 @@
 
       // 统计
       async function loadStats() {
+        const discStats = await api("/stats/disconnections");
+        renderDisconnectionStats(discStats);
+
         const stats = await api("/stats/alarm-close-time");
         document.getElementById("stat-avg-hours").innerHTML =
           stats.avg_close_hours + '<span class="unit">小时</span>';

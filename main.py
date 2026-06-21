@@ -11,6 +11,7 @@ import os
 from models import (
     Base, FruitCategory, ColdChainShipment, TemperatureReading, ChainBreak,
     ShipmentStatus, Alarm, DisposalOrder, ReviewRecord, AlarmType, DisposalStatus, DisposalRole,
+    DisconnectionPeriod,
 )
 from schemas import (
     FruitCategoryCreate, FruitCategoryOut,
@@ -22,7 +23,14 @@ from schemas import (
     ReviewRecordOut, ReviewRecordCreate,
     ShipmentDetailOut, AlarmStats, RepeatedAlarmItem,
     StageStatsItem, StageStatsResponse,
+    DisconnectionPeriodOut, TimelineEvent, TimelineEventType,
+    RatingBreakdown, ShipmentMetricsV2, ShipmentDetailOutV2,
+    DisconnectionStats,
 )
+
+DISCONNECTION_THRESHOLD_MINUTES = 15
+DISCONNECTION_PENALTY_MULTIPLIER = 1.5
+EXPECTED_SAMPLING_INTERVAL_MINUTES = 5
 
 DATABASE_URL = "sqlite:///./chilltrace.db"
 
@@ -113,6 +121,399 @@ def _create_disposal_for_alarm(db: Session, alarm: Alarm) -> DisposalOrder:
     return order
 
 
+def _check_and_create_disconnection(db: Session, shipment_id: int, new_reading_time: datetime) -> Optional[DisconnectionPeriod]:
+    active_disconnection = (
+        db.query(DisconnectionPeriod)
+        .filter(
+            DisconnectionPeriod.shipment_id == shipment_id,
+            DisconnectionPeriod.is_active == 1,
+        )
+        .first()
+    )
+
+    if active_disconnection:
+        return None
+
+    last_reading = (
+        db.query(TemperatureReading)
+        .filter(TemperatureReading.shipment_id == shipment_id)
+        .order_by(TemperatureReading.recorded_at.desc())
+        .offset(1)
+        .first()
+    )
+
+    if not last_reading:
+        return None
+
+    gap_minutes = (new_reading_time - last_reading.recorded_at).total_seconds() / 60
+
+    if gap_minutes >= DISCONNECTION_THRESHOLD_MINUTES:
+        disconnection = DisconnectionPeriod(
+            shipment_id=shipment_id,
+            disconnected_at=last_reading.recorded_at,
+            last_check_at=new_reading_time,
+        )
+        db.add(disconnection)
+        db.flush()
+
+        alarm = Alarm(
+            shipment_id=shipment_id,
+            alarm_type=AlarmType.DEVICE_OFFLINE,
+            description=f"设备断联：自 {last_reading.recorded_at.strftime('%Y-%m-%d %H:%M:%S')} 起无温度采样，断联时长约 {round(gap_minutes, 1)} 分钟",
+            resolved="未处置",
+        )
+        db.add(alarm)
+        db.flush()
+
+        disconnection.alarm_id = alarm.id
+        _create_disposal_for_alarm(db, alarm)
+
+        return disconnection
+    return None
+
+
+def _resolve_disconnection(db: Session, shipment_id: int, reconnected_at: datetime) -> Optional[DisconnectionPeriod]:
+    active_disconnection = (
+        db.query(DisconnectionPeriod)
+        .filter(
+            DisconnectionPeriod.shipment_id == shipment_id,
+            DisconnectionPeriod.is_active == 1,
+        )
+        .first()
+    )
+
+    if not active_disconnection:
+        return None
+
+    duration_minutes = (reconnected_at - active_disconnection.disconnected_at).total_seconds() / 60
+    penalty_minutes = duration_minutes * DISCONNECTION_PENALTY_MULTIPLIER
+
+    active_disconnection.reconnected_at = reconnected_at
+    active_disconnection.duration_minutes = round(duration_minutes, 2)
+    active_disconnection.penalty_minutes = round(penalty_minutes, 2)
+    active_disconnection.is_active = 0
+    active_disconnection.last_check_at = reconnected_at
+
+    alarm = db.query(Alarm).filter(Alarm.id == active_disconnection.alarm_id).first()
+    if alarm:
+        alarm.description = (
+            f"设备断联已恢复：断联时段 {active_disconnection.disconnected_at.strftime('%Y-%m-%d %H:%M:%S')} "
+            f"至 {reconnected_at.strftime('%Y-%m-%d %H:%M:%S')}，"
+            f"时长 {round(duration_minutes, 1)} 分钟，惩罚 {round(penalty_minutes, 1)} 分钟"
+        )
+
+    return active_disconnection
+
+
+def _calculate_shipment_metrics(db: Session, shipment: ColdChainShipment) -> ShipmentMetricsV2:
+    readings = shipment.temperature_readings
+    disconnections = shipment.disconnection_periods
+    chain_breaks = shipment.chain_breaks
+
+    if not readings:
+        return ShipmentMetricsV2(
+            batch_no=shipment.batch_no,
+            temperature_compliance_rate=0.0,
+            chain_break_count=0,
+            disconnection_count=0,
+            total_disconnection_minutes=0.0,
+            total_penalty_minutes=0.0,
+            effective_sampling_count=0,
+            compliant_sampling_count=0.0,
+            temperature_break_count=0,
+            rating_breakdown=RatingBreakdown(
+                total_monitored_minutes=0.0,
+                effective_sampling_minutes=0.0,
+                compliant_sampling_minutes=0.0,
+                temperature_break_minutes=0.0,
+                disconnection_total_minutes=0.0,
+                disconnection_penalty_minutes=0.0,
+                compliant_rate_before_penalty=0.0,
+                penalty_rate=0.0,
+                final_compliant_rate=0.0,
+                rating_level="无数据",
+                rating_explanation="暂无温度采样数据",
+            ),
+        )
+
+    cat = shipment.fruit_category
+    min_temp = cat.min_temp if cat else 0
+    max_temp = cat.max_temp if cat else 100
+
+    temp_break_count = 0
+    compliant_count = 0
+    for r in readings:
+        if min_temp <= r.temperature <= max_temp:
+            compliant_count += 1
+        else:
+            temp_break_count += 1
+
+    total_readings = len(readings)
+    effective_sampling_minutes = total_readings * EXPECTED_SAMPLING_INTERVAL_MINUTES
+    compliant_sampling_minutes = compliant_count * EXPECTED_SAMPLING_INTERVAL_MINUTES
+    temperature_break_minutes = temp_break_count * EXPECTED_SAMPLING_INTERVAL_MINUTES
+
+    total_disconnection_minutes = 0.0
+    total_penalty_minutes = 0.0
+    disconnection_count = 0
+
+    for d in disconnections:
+        if d.duration_minutes:
+            total_disconnection_minutes += d.duration_minutes
+            disconnection_count += 1
+        if d.penalty_minutes:
+            total_penalty_minutes += d.penalty_minutes
+
+    active_disconnection = next((d for d in disconnections if d.is_active == 1), None)
+    if active_disconnection:
+        now = datetime.utcnow()
+        current_duration = (now - active_disconnection.disconnected_at).total_seconds() / 60
+        total_disconnection_minutes += current_duration
+        total_penalty_minutes += current_duration * DISCONNECTION_PENALTY_MULTIPLIER
+        disconnection_count += 1
+
+    total_monitored_minutes = effective_sampling_minutes + total_disconnection_minutes
+    compliant_rate_before_penalty = (
+        round(compliant_sampling_minutes / effective_sampling_minutes * 100, 2)
+        if effective_sampling_minutes > 0 else 0.0
+    )
+
+    penalty_rate = (
+        round(total_penalty_minutes / total_monitored_minutes * 100, 2)
+        if total_monitored_minutes > 0 else 0.0
+    )
+
+    final_compliant_minutes = compliant_sampling_minutes
+    final_total_minutes = effective_sampling_minutes + total_penalty_minutes
+    final_compliant_rate = (
+        round(final_compliant_minutes / final_total_minutes * 100, 2)
+        if final_total_minutes > 0 else 0.0
+    )
+
+    if final_compliant_rate >= 95:
+        rating_level = "优秀"
+    elif final_compliant_rate >= 85:
+        rating_level = "良好"
+    elif final_compliant_rate >= 70:
+        rating_level = "合格"
+    else:
+        rating_level = "不合格"
+
+    explanation_parts = []
+    explanation_parts.append(f"有效采样 {total_readings} 次（{round(effective_sampling_minutes, 1)} 分钟）")
+    explanation_parts.append(f"温度达标 {compliant_count} 次（{round(compliant_sampling_minutes, 1)} 分钟）")
+    if temp_break_count > 0:
+        explanation_parts.append(f"温度超标 {temp_break_count} 次（{round(temperature_break_minutes, 1)} 分钟）")
+    if disconnection_count > 0:
+        explanation_parts.append(f"设备断联 {disconnection_count} 次（{round(total_disconnection_minutes, 1)} 分钟，惩罚 {round(total_penalty_minutes, 1)} 分钟）")
+    explanation_parts.append(f"惩罚前达标率 {compliant_rate_before_penalty}%，断联惩罚 {penalty_rate}%")
+    explanation_parts.append(f"最终达标率 = 达标分钟 / (采样分钟 + 惩罚分钟) = {round(final_compliant_minutes, 1)} / {round(final_total_minutes, 1)} = {final_compliant_rate}%")
+    rating_explanation = "；".join(explanation_parts)
+
+    rating_breakdown = RatingBreakdown(
+        total_monitored_minutes=round(total_monitored_minutes, 2),
+        effective_sampling_minutes=round(effective_sampling_minutes, 2),
+        compliant_sampling_minutes=round(compliant_sampling_minutes, 2),
+        temperature_break_minutes=round(temperature_break_minutes, 2),
+        disconnection_total_minutes=round(total_disconnection_minutes, 2),
+        disconnection_penalty_minutes=round(total_penalty_minutes, 2),
+        compliant_rate_before_penalty=compliant_rate_before_penalty,
+        penalty_rate=penalty_rate,
+        final_compliant_rate=final_compliant_rate,
+        rating_level=rating_level,
+        rating_explanation=rating_explanation,
+    )
+
+    unloading_duration = None
+    if shipment.unloading_started_at and shipment.unloading_completed_at:
+        delta = shipment.unloading_completed_at - shipment.unloading_started_at
+        unloading_duration = round(delta.total_seconds() / 60, 1)
+
+    waiting_transfer_duration = None
+    if shipment.unloading_completed_at and shipment.transfer_started_at:
+        delta = shipment.transfer_started_at - shipment.unloading_completed_at
+        waiting_transfer_duration = round(delta.total_seconds() / 60, 1)
+
+    transfer_duration = None
+    if shipment.transfer_started_at and shipment.dispatch_completed_at:
+        delta = shipment.dispatch_completed_at - shipment.transfer_started_at
+        transfer_duration = round(delta.total_seconds() / 60, 1)
+
+    total_operation_duration = None
+    if shipment.arrived_at and shipment.dispatch_completed_at:
+        delta = shipment.dispatch_completed_at - shipment.arrived_at
+        total_operation_duration = round(delta.total_seconds() / 60, 1)
+
+    return ShipmentMetricsV2(
+        batch_no=shipment.batch_no,
+        temperature_compliance_rate=round(final_compliant_rate, 1),
+        chain_break_count=len(chain_breaks),
+        disconnection_count=disconnection_count,
+        total_disconnection_minutes=round(total_disconnection_minutes, 2),
+        total_penalty_minutes=round(total_penalty_minutes, 2),
+        effective_sampling_count=total_readings,
+        compliant_sampling_count=compliant_count,
+        temperature_break_count=temp_break_count,
+        unloading_duration_minutes=unloading_duration,
+        waiting_transfer_duration_minutes=waiting_transfer_duration,
+        transfer_duration_minutes=transfer_duration,
+        total_operation_duration_minutes=total_operation_duration,
+        rating_breakdown=rating_breakdown,
+    )
+
+
+def _generate_timeline(db: Session, shipment: ColdChainShipment) -> List[TimelineEvent]:
+    events = []
+    event_id = 0
+
+    cat = shipment.fruit_category
+    min_temp = cat.min_temp if cat else 0
+    max_temp = cat.max_temp if cat else 100
+
+    stage_times = [
+        ("到仓", shipment.arrived_at),
+        ("开始卸车", shipment.unloading_started_at),
+        ("完成卸车", shipment.unloading_completed_at),
+        ("开始转运", shipment.transfer_started_at),
+        ("完成分拨", shipment.dispatch_completed_at),
+    ]
+    for stage_name, stage_time in stage_times:
+        if stage_time:
+            event_id += 1
+            events.append(TimelineEvent(
+                id=f"stage_{event_id}",
+                event_type=TimelineEventType.STAGE_CHANGE,
+                timestamp=stage_time,
+                title=f"阶段变更：{stage_name}",
+                description=f"货批状态变更为「{stage_name}」",
+                stage_name=stage_name,
+                severity="info",
+            ))
+
+    for reading in shipment.temperature_readings:
+        event_id += 1
+        is_compliant = min_temp <= reading.temperature <= max_temp
+        if is_compliant:
+            events.append(TimelineEvent(
+                id=f"temp_{event_id}",
+                event_type=TimelineEventType.TEMPERATURE_READING,
+                timestamp=reading.recorded_at,
+                title=f"温度采样：{reading.temperature}℃",
+                description=f"温度在正常范围内（{min_temp}~{max_temp}℃）",
+                temperature=reading.temperature,
+                lower_bound=min_temp,
+                upper_bound=max_temp,
+                is_compliant=True,
+                severity="info",
+            ))
+        else:
+            events.append(TimelineEvent(
+                id=f"temp_{event_id}",
+                event_type=TimelineEventType.TEMPERATURE_EXCEED,
+                timestamp=reading.recorded_at,
+                title=f"温度超标：{reading.temperature}℃",
+                description=f"温度超出范围（{min_temp}~{max_temp}℃）",
+                temperature=reading.temperature,
+                lower_bound=min_temp,
+                upper_bound=max_temp,
+                is_compliant=False,
+                severity="warning",
+            ))
+
+    for disconnection in shipment.disconnection_periods:
+        event_id += 1
+        events.append(TimelineEvent(
+            id=f"disc_start_{event_id}",
+            event_type=TimelineEventType.DISCONNECTION_START,
+            timestamp=disconnection.disconnected_at,
+            title="设备断联开始",
+            description=("设备断联，无温度采样数据，此段时间将按1.5倍计入惩罚" +
+                        (f"，惩罚 {disconnection.penalty_minutes} 分钟" if disconnection.penalty_minutes else "")),
+            duration_minutes=disconnection.duration_minutes,
+            penalty_minutes=disconnection.penalty_minutes,
+            alarm_id=disconnection.alarm_id,
+            severity="error",
+        ))
+        if disconnection.reconnected_at:
+            event_id += 1
+            events.append(TimelineEvent(
+                id=f"disc_end_{event_id}",
+                event_type=TimelineEventType.DISCONNECTION_END,
+                timestamp=disconnection.reconnected_at,
+                title="设备断联恢复",
+                description=f"设备恢复连接，断联时长 {disconnection.duration_minutes} 分钟，惩罚 {disconnection.penalty_minutes} 分钟",
+                duration_minutes=disconnection.duration_minutes,
+                penalty_minutes=disconnection.penalty_minutes,
+                alarm_id=disconnection.alarm_id,
+                severity="success",
+            ))
+
+    for alarm in shipment.alarms:
+        event_id += 1
+        events.append(TimelineEvent(
+            id=f"alarm_{event_id}",
+            event_type=TimelineEventType.ALARM_TRIGGERED,
+            timestamp=alarm.triggered_at,
+            title=f"报警触发：{alarm.alarm_type.value}",
+            description=alarm.description,
+            alarm_id=alarm.id,
+            temperature=alarm.temperature,
+            lower_bound=alarm.lower_bound,
+            upper_bound=alarm.upper_bound,
+            severity="error" if alarm.alarm_type in [AlarmType.TEMPERATURE_EXCEED, AlarmType.DEVICE_OFFLINE] else "warning",
+        ))
+
+    for disposal in shipment.disposal_orders:
+        event_id += 1
+        events.append(TimelineEvent(
+            id=f"disp_create_{event_id}",
+            event_type=TimelineEventType.DISPOSAL_CREATED,
+            timestamp=disposal.created_at,
+            title=f"处置单创建：{disposal.order_no}",
+            description=f"为报警创建处置单，状态：{disposal.status.value}",
+            disposal_order_id=disposal.id,
+            alarm_id=disposal.alarm_id,
+            severity="warning",
+        ))
+        if disposal.assigned_at:
+            event_id += 1
+            events.append(TimelineEvent(
+                id=f"disp_assign_{event_id}",
+                event_type=TimelineEventType.DISPOSAL_ASSIGNED,
+                timestamp=disposal.assigned_at,
+                title=f"处置单已分派：{disposal.order_no}",
+                description=f"分派给 {disposal.assigned_role.value} - {disposal.assignee}",
+                disposal_order_id=disposal.id,
+                severity="info",
+            ))
+        if disposal.handled_at:
+            event_id += 1
+            events.append(TimelineEvent(
+                id=f"disp_handle_{event_id}",
+                event_type=TimelineEventType.DISPOSAL_HANDLED,
+                timestamp=disposal.handled_at,
+                title=f"处置单已处理：{disposal.order_no}",
+                description=disposal.remedial_actions or "已提交处置结果",
+                disposal_order_id=disposal.id,
+                temperature=disposal.recheck_temperature,
+                severity="info",
+            ))
+        if disposal.closed_at:
+            event_id += 1
+            events.append(TimelineEvent(
+                id=f"disp_review_{event_id}",
+                event_type=TimelineEventType.DISPOSAL_REVIEWED,
+                timestamp=disposal.closed_at,
+                title=f"处置单已闭环：{disposal.order_no}",
+                description="复核通过，处置单已闭环",
+                disposal_order_id=disposal.id,
+                severity="success",
+            ))
+
+    events.sort(key=lambda e: e.timestamp)
+    return events
+
+
 # ── 水果品类 ──────────────────────────────────────────────
 
 @app.post("/fruit-categories", response_model=FruitCategoryOut)
@@ -179,8 +580,15 @@ def record_temperature(shipment_id: int, data: TemperatureReadingIn, db: Session
     if not s:
         raise HTTPException(404, "货批不存在")
 
-    reading = TemperatureReading(shipment_id=shipment_id, temperature=data.temperature)
+    now = datetime.utcnow()
+
+    _check_and_create_disconnection(db, shipment_id, now)
+
+    _resolve_disconnection(db, shipment_id, now)
+
+    reading = TemperatureReading(shipment_id=shipment_id, temperature=data.temperature, recorded_at=now)
     db.add(reading)
+    db.flush()
 
     cat = s.fruit_category
     if cat and (data.temperature < cat.min_temp or data.temperature > cat.max_temp):
@@ -189,6 +597,7 @@ def record_temperature(shipment_id: int, data: TemperatureReadingIn, db: Session
             temperature=data.temperature,
             lower_bound=cat.min_temp,
             upper_bound=cat.max_temp,
+            is_temperature_break=1,
         )
         db.add(cb)
         db.flush()
@@ -318,40 +727,41 @@ def get_metrics(shipment_id: int, db: Session = Depends(get_db)):
     if not s:
         raise HTTPException(404, "货批不存在")
 
-    total_readings = db.query(TemperatureReading).filter(TemperatureReading.shipment_id == shipment_id).count()
-    break_count = db.query(ChainBreak).filter(ChainBreak.shipment_id == shipment_id).count()
-
-    compliance_rate = ((total_readings - break_count) / total_readings * 100) if total_readings > 0 else 100.0
-
-    unloading_duration = None
-    if s.unloading_started_at and s.unloading_completed_at:
-        delta = s.unloading_completed_at - s.unloading_started_at
-        unloading_duration = round(delta.total_seconds() / 60, 1)
-
-    waiting_transfer_duration = None
-    if s.unloading_completed_at and s.transfer_started_at:
-        delta = s.transfer_started_at - s.unloading_completed_at
-        waiting_transfer_duration = round(delta.total_seconds() / 60, 1)
-
-    transfer_duration = None
-    if s.transfer_started_at and s.dispatch_completed_at:
-        delta = s.dispatch_completed_at - s.transfer_started_at
-        transfer_duration = round(delta.total_seconds() / 60, 1)
-
-    total_operation_duration = None
-    if s.arrived_at and s.dispatch_completed_at:
-        delta = s.dispatch_completed_at - s.arrived_at
-        total_operation_duration = round(delta.total_seconds() / 60, 1)
+    metrics_v2 = _calculate_shipment_metrics(db, s)
 
     return ShipmentMetrics(
         batch_no=s.batch_no,
-        temperature_compliance_rate=round(compliance_rate, 1),
-        chain_break_count=break_count,
-        unloading_duration_minutes=unloading_duration,
-        waiting_transfer_duration_minutes=waiting_transfer_duration,
-        transfer_duration_minutes=transfer_duration,
-        total_operation_duration_minutes=total_operation_duration,
+        temperature_compliance_rate=metrics_v2.temperature_compliance_rate,
+        chain_break_count=metrics_v2.chain_break_count,
+        unloading_duration_minutes=metrics_v2.unloading_duration_minutes,
+        waiting_transfer_duration_minutes=metrics_v2.waiting_transfer_duration_minutes,
+        transfer_duration_minutes=metrics_v2.transfer_duration_minutes,
+        total_operation_duration_minutes=metrics_v2.total_operation_duration_minutes,
     )
+
+
+@app.get("/shipments/{shipment_id}/metrics/v2", response_model=ShipmentMetricsV2)
+def get_metrics_v2(shipment_id: int, db: Session = Depends(get_db)):
+    s = db.query(ColdChainShipment).filter(ColdChainShipment.id == shipment_id).first()
+    if not s:
+        raise HTTPException(404, "货批不存在")
+    return _calculate_shipment_metrics(db, s)
+
+
+@app.get("/shipments/{shipment_id}/disconnections", response_model=List[DisconnectionPeriodOut])
+def list_disconnections(shipment_id: int, db: Session = Depends(get_db)):
+    s = db.query(ColdChainShipment).filter(ColdChainShipment.id == shipment_id).first()
+    if not s:
+        raise HTTPException(404, "货批不存在")
+    return s.disconnection_periods
+
+
+@app.get("/shipments/{shipment_id}/timeline", response_model=List[TimelineEvent])
+def get_timeline(shipment_id: int, db: Session = Depends(get_db)):
+    s = db.query(ColdChainShipment).filter(ColdChainShipment.id == shipment_id).first()
+    if not s:
+        raise HTTPException(404, "货批不存在")
+    return _generate_timeline(db, s)
 
 
 # ── 仪表盘 ────────────────────────────────────────────────
@@ -556,6 +966,96 @@ def get_shipment_detail(shipment_id: int, db: Session = Depends(get_db)):
         shipment=_shipment_to_out(s),
         alarms=alarms,
         disposal_orders=[_disposal_to_out(d) for d in disposal_orders],
+    )
+
+
+@app.get("/shipments/{shipment_id}/detail/v2", response_model=ShipmentDetailOutV2)
+def get_shipment_detail_v2(shipment_id: int, db: Session = Depends(get_db)):
+    s = db.query(ColdChainShipment).filter(ColdChainShipment.id == shipment_id).first()
+    if not s:
+        raise HTTPException(404, "货批不存在")
+
+    alarms = db.query(Alarm).filter(Alarm.shipment_id == shipment_id).order_by(Alarm.triggered_at.desc()).all()
+    disposal_orders = (
+        db.query(DisposalOrder)
+        .filter(DisposalOrder.shipment_id == shipment_id)
+        .order_by(DisposalOrder.created_at.desc())
+        .all()
+    )
+    disconnections = s.disconnection_periods
+    metrics = _calculate_shipment_metrics(db, s)
+    timeline = _generate_timeline(db, s)
+
+    return ShipmentDetailOutV2(
+        shipment=_shipment_to_out(s),
+        alarms=alarms,
+        disposal_orders=[_disposal_to_out(d) for d in disposal_orders],
+        disconnection_periods=disconnections,
+        metrics=metrics,
+        timeline=timeline,
+    )
+
+
+@app.get("/stats/disconnections", response_model=DisconnectionStats)
+def get_disconnection_stats(db: Session = Depends(get_db)):
+    all_disconnections = db.query(DisconnectionPeriod).all()
+    all_shipments = db.query(ColdChainShipment).all()
+
+    total_disconnection_count = 0
+    total_disconnection_minutes = 0.0
+    total_penalty_minutes = 0.0
+    shipments_with_disconnection = set()
+
+    for d in all_disconnections:
+        if d.duration_minutes:
+            total_disconnection_count += 1
+            total_disconnection_minutes += d.duration_minutes
+            shipments_with_disconnection.add(d.shipment_id)
+        if d.penalty_minutes:
+            total_penalty_minutes += d.penalty_minutes
+
+    active_disconnections = [d for d in all_disconnections if d.is_active == 1]
+    now = datetime.utcnow()
+    for d in active_disconnections:
+        current_duration = (now - d.disconnected_at).total_seconds() / 60
+        total_disconnection_minutes += current_duration
+        total_penalty_minutes += current_duration * DISCONNECTION_PENALTY_MULTIPLIER
+        total_disconnection_count += 1
+        shipments_with_disconnection.add(d.shipment_id)
+
+    avg_disconnection_minutes = (
+        round(total_disconnection_minutes / total_disconnection_count, 2)
+        if total_disconnection_count > 0 else 0.0
+    )
+
+    total_effective_minutes = 0.0
+    total_compliant_minutes = 0.0
+    for s in all_shipments:
+        metrics = _calculate_shipment_metrics(db, s)
+        total_effective_minutes += metrics.rating_breakdown.effective_sampling_minutes
+        total_compliant_minutes += metrics.rating_breakdown.compliant_sampling_minutes
+
+    overall_compliance_without_penalty = (
+        round(total_compliant_minutes / total_effective_minutes * 100, 2)
+        if total_effective_minutes > 0 else 0.0
+    )
+
+    overall_compliance_with_penalty = (
+        round(total_compliant_minutes / (total_effective_minutes + total_penalty_minutes) * 100, 2)
+        if (total_effective_minutes + total_penalty_minutes) > 0 else 0.0
+    )
+
+    impact_on_overall_compliance = round(
+        overall_compliance_without_penalty - overall_compliance_with_penalty, 2
+    )
+
+    return DisconnectionStats(
+        total_disconnection_count=total_disconnection_count,
+        total_disconnection_minutes=round(total_disconnection_minutes, 2),
+        total_penalty_minutes=round(total_penalty_minutes, 2),
+        avg_disconnection_minutes=avg_disconnection_minutes,
+        shipments_with_disconnection=len(shipments_with_disconnection),
+        impact_on_overall_compliance=impact_on_overall_compliance,
     )
 
 

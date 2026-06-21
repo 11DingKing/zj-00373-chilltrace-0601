@@ -72,6 +72,7 @@ class ColdChainShipment(Base):
     chain_breaks = relationship("ChainBreak", back_populates="shipment")
     alarms = relationship("Alarm", back_populates="shipment")
     disposal_orders = relationship("DisposalOrder", back_populates="shipment")
+    disconnection_periods = relationship("DisconnectionPeriod", order_by="DisconnectionPeriod.disconnected_at")
 
 
 class TemperatureReading(Base):
@@ -94,8 +95,26 @@ class ChainBreak(Base):
     lower_bound = Column(Float, nullable=False)
     upper_bound = Column(Float, nullable=False)
     detected_at = Column(DateTime, default=datetime.utcnow)
+    is_temperature_break = Column(Integer, default=1)
 
     shipment = relationship("ColdChainShipment", back_populates="chain_breaks")
+
+
+class DisconnectionPeriod(Base):
+    __tablename__ = "disconnection_periods"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    shipment_id = Column(Integer, ForeignKey("cold_chain_shipments.id"), nullable=False)
+    alarm_id = Column(Integer, ForeignKey("alarms.id"), nullable=True)
+    disconnected_at = Column(DateTime, nullable=False)
+    reconnected_at = Column(DateTime, nullable=True)
+    duration_minutes = Column(Float, nullable=True)
+    penalty_minutes = Column(Float, nullable=True)
+    is_active = Column(Integer, default=1)
+    last_check_at = Column(DateTime, default=datetime.utcnow)
+
+    shipment = relationship("ColdChainShipment", back_populates="disconnection_periods")
+    alarm = relationship("Alarm")
 
 
 class Alarm(Base):

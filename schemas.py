@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field
 from datetime import datetime
 from typing import Optional, List
+import enum
 from models import TransportMethod, ShipmentStatus, AlarmType, DisposalStatus, DisposalRole
 
 
@@ -203,3 +204,97 @@ class StageStatsResponse(BaseModel):
     waiting_transfer: StageStatsItem
     transfer: StageStatsItem
     total_operation: StageStatsItem
+
+
+class DisconnectionPeriodOut(BaseModel):
+    id: int
+    shipment_id: int
+    alarm_id: Optional[int] = None
+    disconnected_at: datetime
+    reconnected_at: Optional[datetime] = None
+    duration_minutes: Optional[float] = None
+    penalty_minutes: Optional[float] = None
+    is_active: int
+    last_check_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+
+class TimelineEventType(str, enum.Enum):
+    TEMPERATURE_READING = "temperature_reading"
+    TEMPERATURE_EXCEED = "temperature_exceed"
+    DISCONNECTION_START = "disconnection_start"
+    DISCONNECTION_END = "disconnection_end"
+    ALARM_TRIGGERED = "alarm_triggered"
+    DISPOSAL_CREATED = "disposal_created"
+    DISPOSAL_ASSIGNED = "disposal_assigned"
+    DISPOSAL_HANDLED = "disposal_handled"
+    DISPOSAL_REVIEWED = "disposal_reviewed"
+    STAGE_CHANGE = "stage_change"
+
+
+class TimelineEvent(BaseModel):
+    id: str
+    event_type: TimelineEventType
+    timestamp: datetime
+    title: str
+    description: Optional[str] = None
+    temperature: Optional[float] = None
+    lower_bound: Optional[float] = None
+    upper_bound: Optional[float] = None
+    is_compliant: Optional[bool] = None
+    duration_minutes: Optional[float] = None
+    penalty_minutes: Optional[float] = None
+    alarm_id: Optional[int] = None
+    disposal_order_id: Optional[int] = None
+    stage_name: Optional[str] = None
+    severity: str
+
+
+class RatingBreakdown(BaseModel):
+    total_monitored_minutes: float
+    effective_sampling_minutes: float
+    compliant_sampling_minutes: float
+    temperature_break_minutes: float
+    disconnection_total_minutes: float
+    disconnection_penalty_minutes: float
+    compliant_rate_before_penalty: float
+    penalty_rate: float
+    final_compliant_rate: float
+    rating_level: str
+    rating_explanation: str
+
+
+class ShipmentMetricsV2(BaseModel):
+    batch_no: str
+    temperature_compliance_rate: float
+    chain_break_count: int
+    disconnection_count: int
+    total_disconnection_minutes: float
+    total_penalty_minutes: float
+    effective_sampling_count: int
+    compliant_sampling_count: float
+    temperature_break_count: int
+    unloading_duration_minutes: Optional[float] = None
+    waiting_transfer_duration_minutes: Optional[float] = None
+    transfer_duration_minutes: Optional[float] = None
+    total_operation_duration_minutes: Optional[float] = None
+    rating_breakdown: RatingBreakdown
+
+
+class ShipmentDetailOutV2(BaseModel):
+    shipment: ShipmentOut
+    alarms: List[AlarmOut]
+    disposal_orders: List[DisposalOrderOut]
+    disconnection_periods: List[DisconnectionPeriodOut]
+    metrics: ShipmentMetricsV2
+    timeline: List[TimelineEvent]
+
+
+class DisconnectionStats(BaseModel):
+    total_disconnection_count: int
+    total_disconnection_minutes: float
+    total_penalty_minutes: float
+    avg_disconnection_minutes: float
+    shipments_with_disconnection: int
+    impact_on_overall_compliance: float
